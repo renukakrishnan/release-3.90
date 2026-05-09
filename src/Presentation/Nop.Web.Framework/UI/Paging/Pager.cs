@@ -4,19 +4,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Web;
-using System.Web.Mvc;
-using System.Web.Routing;
+using Microsoft.AspNetCore.Html;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Routing;
 using Nop.Core;
 using Nop.Core.Infrastructure;
 using Nop.Services.Localization;
+
 
 namespace Nop.Web.Framework.UI.Paging
 {
 	/// <summary>
     /// Renders a pager component from an IPageableModel datasource.
 	/// </summary>
-	public partial class Pager : IHtmlString
+	public partial class Pager : IHtmlContent
 	{
         protected readonly IPageableModel model;
         protected readonly ViewContext viewContext;
@@ -113,6 +115,12 @@ namespace Nop.Web.Framework.UI.Paging
         {
             return ToHtmlString();
         }
+
+        public void WriteTo(System.IO.TextWriter writer, System.Text.Encodings.Web.HtmlEncoder encoder)
+        {
+            writer.Write(ToHtmlString());
+        }
+
 		public virtual string ToHtmlString()
 		{
             if (model.TotalItems == 0) 
@@ -188,7 +196,7 @@ namespace Nop.Web.Framework.UI.Paging
 		}
 	    public virtual bool IsEmpty()
 	    {
-            var html = ToString();
+            var html = ToHtmlString();
 	        return string.IsNullOrEmpty(html);
 	    }
 
@@ -225,30 +233,31 @@ namespace Nop.Web.Framework.UI.Paging
         }
 		protected virtual string CreatePageLink(int pageNumber, string text, string cssClass)
 		{
-            var liBuilder = new TagBuilder("li");
+            var li = new StringBuilder();
+            li.Append("<li");
             if (!String.IsNullOrWhiteSpace(cssClass))
-                liBuilder.AddCssClass(cssClass);
+                li.AppendFormat(" class=\"{0}\"", cssClass);
+            li.Append(">");
 
-			var aBuilder = new TagBuilder("a");
-            aBuilder.SetInnerText(text);
-            aBuilder.MergeAttribute("href", urlBuilder(pageNumber));
+            li.AppendFormat("<a href=\"{0}\">", System.Net.WebUtility.HtmlEncode(urlBuilder(pageNumber)));
+            li.Append(System.Net.WebUtility.HtmlEncode(text));
+            li.Append("</a>");
 
-            liBuilder.InnerHtml += aBuilder;
-
-            return liBuilder.ToString(TagRenderMode.Normal);
+            li.Append("</li>");
+            return li.ToString();
 		}
         protected virtual string CreateDefaultUrl(int pageNumber)
 		{
 			var routeValues = new RouteValueDictionary();
 
             var parametersWithEmptyValues = new List<string>();
-			foreach (var key in viewContext.RequestContext.HttpContext.Request.QueryString.AllKeys.Where(key => key != null))
+            var query = viewContext.HttpContext.Request.Query;
+			foreach (var key in query.Keys.Where(key => key != null))
 			{
-                var value = viewContext.RequestContext.HttpContext.Request.QueryString[key];
+                var value = query[key].ToString();
                 if (renderEmptyParameters && String.IsNullOrEmpty(value))
 			    {
                     //we store query string parameters with empty values separately
-                    //we need to do it because they are not properly processed in the UrlHelper.GenerateUrl method (dropped for some reasons)
                     parametersWithEmptyValues.Add(key);
 			    }
 			    else
@@ -256,7 +265,6 @@ namespace Nop.Web.Framework.UI.Paging
                     if (booleanParameterNames.Contains(key, StringComparer.InvariantCultureIgnoreCase))
                     {
                         //little hack here due to ugly MVC implementation
-                        //find more info here: http://www.mindstorminteractive.com/topics/jquery-fix-asp-net-mvc-checkbox-truefalse-value/
                         if (!String.IsNullOrEmpty(value) && value.Equals("true,false", StringComparison.InvariantCultureIgnoreCase))
                         {
                             value = "true";
@@ -279,10 +287,22 @@ namespace Nop.Web.Framework.UI.Paging
                 }
             }
 
-			var url = UrlHelper.GenerateUrl(null, null, null, routeValues, RouteTable.Routes, viewContext.RequestContext, true);
+            // Build URL from current path + query parameters
+            var request = viewContext.HttpContext.Request;
+            var path = request.Path.ToString();
+            var queryString = new StringBuilder();
+            bool first = true;
+            foreach (var kvp in routeValues)
+            {
+                queryString.Append(first ? "?" : "&");
+                queryString.AppendFormat("{0}={1}", Uri.EscapeDataString(kvp.Key), Uri.EscapeDataString(kvp.Value?.ToString() ?? ""));
+                first = false;
+            }
+
+            var url = path + queryString.ToString();
+
             if (renderEmptyParameters && parametersWithEmptyValues.Any())
             {
-                //we add such parameters manually because UrlHelper.GenerateUrl() ignores them
                 var webHelper = EngineContext.Current.Resolve<IWebHelper>();
                 foreach (var key in parametersWithEmptyValues)
                 {

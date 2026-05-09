@@ -1,5 +1,7 @@
-﻿using Nop.Web.Validators.Catalog;
+using Nop.Web.Validators.Catalog;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Public.Validators.Catalog
 {

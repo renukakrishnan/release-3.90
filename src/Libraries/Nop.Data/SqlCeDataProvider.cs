@@ -1,12 +1,15 @@
-﻿using System.Data.Common;
-using System.Data.Entity;
-using System.Data.Entity.Infrastructure;
-using System.Data.SqlClient;
+using System;
+using System.Data.Common;
 using Nop.Core.Data;
-using Nop.Data.Initializers;
+using Microsoft.Data.SqlClient;
+
 
 namespace Nop.Data
 {
+    /// <summary>
+    /// SQL Server Compact Edition is not supported in .NET Core/.NET 5+.
+    /// This class remains as a stub for backwards compatibility but throws NotSupportedException.
+    /// </summary>
     public class SqlCeDataProvider : IDataProvider
     {
         /// <summary>
@@ -14,10 +17,7 @@ namespace Nop.Data
         /// </summary>
         public virtual void InitConnectionFactory()
         {
-            var connectionFactory = new SqlCeConnectionFactory("System.Data.SqlServerCe.4.0");
-            //TODO fix compilation warning (below)
-            #pragma warning disable 0618
-            Database.DefaultConnectionFactory = connectionFactory;
+            throw new NotSupportedException("SQL Server Compact Edition (SQL CE) is not supported in .NET Core/.NET 5+. Please use SQL Server instead.");
         }
 
         /// <summary>
@@ -25,8 +25,7 @@ namespace Nop.Data
         /// </summary>
         public virtual void InitDatabase()
         {
-            InitConnectionFactory();
-            SetDatabaseInitializer();
+            throw new NotSupportedException("SQL Server Compact Edition (SQL CE) is not supported in .NET Core/.NET 5+. Please use SQL Server instead.");
         }
 
         /// <summary>
@@ -34,8 +33,7 @@ namespace Nop.Data
         /// </summary>
         public virtual void SetDatabaseInitializer()
         {
-            var initializer = new CreateCeDatabaseIfNotExists<NopObjectContext>();
-            Database.SetInitializer(initializer);
+            throw new NotSupportedException("SQL Server Compact Edition (SQL CE) is not supported in .NET Core/.NET 5+. Please use SQL Server instead.");
         }
 
         /// <summary>
@@ -70,7 +68,7 @@ namespace Nop.Data
         /// <returns>Length of the data for HASHBYTES functions</returns>
         public int SupportedLengthOfBinaryHash()
         {
-            return 0; //HASHBYTES functions is missing in SQL CE
+            return 0;
         }
     }
 }

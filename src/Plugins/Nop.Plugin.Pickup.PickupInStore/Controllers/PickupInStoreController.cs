@@ -1,7 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Web.Mvc;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Directory;
 using Nop.Plugin.Pickup.PickupInStore.Domain;
@@ -16,6 +15,9 @@ using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Kendoui;
 using Nop.Web.Framework.Mvc;
 using Nop.Web.Framework.Security;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+
 
 namespace Nop.Plugin.Pickup.PickupInStore.Controllers
 {
@@ -57,8 +59,7 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
 
         #region Methods
 
-        [ChildActionOnly]
-        public ActionResult Configure()
+        public IActionResult Configure()
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");
@@ -67,8 +68,8 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult List(DataSourceRequest command)
+        [ValidateAntiForgeryToken]
+        public IActionResult List(DataSourceRequest command)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return ErrorForKendoGridJson("Access denied");
@@ -95,7 +96,7 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
             });
         }
 
-        public ActionResult Create()
+        public IActionResult Create()
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");
@@ -125,8 +126,8 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult Create(string btnId, string formId, StorePickupPointModel model)
+        [ValidateAntiForgeryToken]
+        public IActionResult Create(string btnId, string formId, StorePickupPointModel model)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");
@@ -160,7 +161,7 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
             return View("~/Plugins/Pickup.PickupInStore/Views/Create.cshtml", model);
         }
 
-        public ActionResult Edit(int id)
+        public IActionResult Edit(int id)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");
@@ -215,8 +216,8 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult Edit(string btnId, string formId, StorePickupPointModel model)
+        [ValidateAntiForgeryToken]
+        public IActionResult Edit(string btnId, string formId, StorePickupPointModel model)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");
@@ -252,8 +253,8 @@ namespace Nop.Plugin.Pickup.PickupInStore.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult Delete(int id)
+        [ValidateAntiForgeryToken]
+        public IActionResult Delete(int id)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageShippingSettings))
                 return Content("Access denied");

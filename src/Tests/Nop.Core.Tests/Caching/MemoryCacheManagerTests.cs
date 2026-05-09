@@ -1,6 +1,8 @@
-﻿using Nop.Core.Caching;
+using Nop.Core.Caching;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Core.Tests.Caching
 {

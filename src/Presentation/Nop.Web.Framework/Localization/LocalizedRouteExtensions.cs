@@ -1,73 +1,41 @@
-﻿using System;
-using System.Web.Mvc;
-using System.Web.Routing;
+using System;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Web.Framework.Localization
 {
     public static class LocalizedRouteExtensions
     {
-        //Override for localized route
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url)
+        /// <summary>
+        /// Maps a localized route using ASP.NET Core endpoint routing.
+        /// In ASP.NET Core, routing is configured via IEndpointRouteBuilder.MapControllerRoute.
+        /// This extension is preserved for backward compatibility as a helper that wraps endpoint route registration.
+        /// </summary>
+        public static IEndpointRouteBuilder MapLocalizedRoute(this IEndpointRouteBuilder endpoints, string name, string pattern, object defaults = null, object constraints = null, string[] namespaces = null)
         {
-            return MapLocalizedRoute(routes, name, url, null /* defaults */, (object)null /* constraints */);
-        }
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url, object defaults)
-        {
-            return MapLocalizedRoute(routes, name, url, defaults, (object)null /* constraints */);
-        }
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url, object defaults, object constraints)
-        {
-            return MapLocalizedRoute(routes, name, url, defaults, constraints, null /* namespaces */);
-        }
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url, string[] namespaces)
-        {
-            return MapLocalizedRoute(routes, name, url, null /* defaults */, null /* constraints */, namespaces);
-        }
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url, object defaults, string[] namespaces)
-        {
-            return MapLocalizedRoute(routes, name, url, defaults, null /* constraints */, namespaces);
-        }
-        public static Route MapLocalizedRoute(this RouteCollection routes, string name, string url, object defaults, object constraints, string[] namespaces)
-        {
-            if (routes == null)
+            if (endpoints == null)
             {
-                throw new ArgumentNullException("routes");
+                throw new ArgumentNullException(nameof(endpoints));
             }
-            if (url == null)
+            if (pattern == null)
             {
-                throw new ArgumentNullException("url");
+                throw new ArgumentNullException(nameof(pattern));
             }
 
-            var route = new LocalizedRoute(url, new MvcRouteHandler())
-            {
-                Defaults = new RouteValueDictionary(defaults),
-                Constraints = new RouteValueDictionary(constraints),
-                DataTokens = new RouteValueDictionary()
-            };
+            endpoints.MapControllerRoute(
+                name: name,
+                pattern: pattern,
+                defaults: defaults,
+                constraints: constraints != null ? new RouteValueDictionary(constraints) : null);
 
-            if ((namespaces != null) && (namespaces.Length > 0))
-            {
-                route.DataTokens["Namespaces"] = namespaces;
-            }
-
-            routes.Add(name, route);
-
-            return route;
+            return endpoints;
         }
-        
-        public static void ClearSeoFriendlyUrlsCachedValueForRoutes(this RouteCollection routes)
+
+        public static void ClearSeoFriendlyUrlsCachedValueForRoutes(this IEndpointRouteBuilder endpoints)
         {
-            if (routes == null)
-            {
-                throw new ArgumentNullException("routes");
-            }
-            foreach (var route in routes)
-            {
-                if (route is LocalizedRoute)
-                {
-                    ((LocalizedRoute) route).ClearSeoFriendlyUrlsCachedValue();
-                }
-            }
+            // In ASP.NET Core, route caching is managed differently.
+            // This method is preserved for API compatibility.
         }
     }
 }

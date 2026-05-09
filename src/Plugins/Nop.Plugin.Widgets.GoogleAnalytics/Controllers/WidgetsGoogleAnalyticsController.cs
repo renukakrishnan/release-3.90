@@ -1,8 +1,10 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Web.Mvc;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Routing;
 using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Plugin.Widgets.GoogleAnalytics.Models;
@@ -14,6 +16,7 @@ using Nop.Services.Logging;
 using Nop.Services.Orders;
 using Nop.Services.Stores;
 using Nop.Web.Framework.Controllers;
+
 
 namespace Nop.Plugin.Widgets.GoogleAnalytics.Controllers
 {
@@ -55,7 +58,6 @@ namespace Nop.Plugin.Widgets.GoogleAnalytics.Controllers
         }
 
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             //load settings for a chosen store scope
@@ -87,7 +89,6 @@ namespace Nop.Plugin.Widgets.GoogleAnalytics.Controllers
 
         [HttpPost]
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure(ConfigurationModel model)
         {
             //load settings for a chosen store scope
@@ -118,11 +119,10 @@ namespace Nop.Plugin.Widgets.GoogleAnalytics.Controllers
             return Configure();
         }
 
-        [ChildActionOnly]
         public ActionResult PublicInfo(string widgetZone, object additionalData = null)
         {
             string globalScript = "";
-            var routeData = ((System.Web.UI.Page)this.HttpContext.CurrentHandler).RouteData;
+            var routeData = HttpContext.GetRouteData();
 
             try
             {

@@ -1,16 +1,17 @@
-using Nop.Data.Mapping;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Nop.Plugin.Shipping.FixedOrByWeight.Domain;
 
 namespace Nop.Plugin.Shipping.FixedOrByWeight.Data
 {
-    public partial class ShippingByWeightRecordMap : NopEntityTypeConfiguration<ShippingByWeightRecord>
+    public partial class ShippingByWeightRecordMap : IEntityTypeConfiguration<ShippingByWeightRecord>
     {
-        public ShippingByWeightRecordMap()
+        public void Configure(EntityTypeBuilder<ShippingByWeightRecord> builder)
         {
-            this.ToTable("ShippingByWeight");
-            this.HasKey(x => x.Id);
+            builder.ToTable("ShippingByWeight");
+            builder.HasKey(x => x.Id);
 
-            this.Property(x => x.Zip).HasMaxLength(400);
+            builder.Property(x => x.Zip).HasMaxLength(400);
         }
     }
 }

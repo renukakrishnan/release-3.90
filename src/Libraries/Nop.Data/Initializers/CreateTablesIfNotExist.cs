@@ -1,13 +1,15 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Data.Entity;
-using System.Data.Entity.Infrastructure;
 using System.Linq;
-using System.Transactions;
+using Microsoft.EntityFrameworkCore;
 
 namespace Nop.Data.Initializers
 {
-    public class CreateTablesIfNotExist<TContext> : IDatabaseInitializer<TContext> where TContext : DbContext
+    /// <summary>
+    /// Database initializer that creates tables if they don't exist.
+    /// In EF Core, this uses EnsureCreated and raw SQL checks.
+    /// </summary>
+    public class CreateTablesIfNotExist<TContext> where TContext : DbContext
     {
         private readonly string[] _tablesToValidate;
         private readonly string[] _customCommands;
@@ -17,50 +19,49 @@ namespace Nop.Data.Initializers
         /// </summary>
         /// <param name="tablesToValidate">A list of existing table names to validate; null to don't validate table names</param>
         /// <param name="customCommands">A list of custom commands to execute</param>
-        public CreateTablesIfNotExist(string[] tablesToValidate, string [] customCommands)
+        public CreateTablesIfNotExist(string[] tablesToValidate, string[] customCommands)
         {
             this._tablesToValidate = tablesToValidate;
             this._customCommands = customCommands;
         }
+
         public void InitializeDatabase(TContext context)
         {
-            bool dbExists;
-            using (new TransactionScope(TransactionScopeOption.Suppress))
-            {
-                dbExists = context.Database.Exists();
-            }
+            bool dbExists = context.Database.CanConnect();
+
             if (dbExists)
             {
                 bool createTables;
                 if (_tablesToValidate != null && _tablesToValidate.Length > 0)
                 {
                     //we have some table names to validate
-                    var existingTableNames = new List<string>(context.Database.SqlQuery<string>("SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_type = 'BASE TABLE'"));
+                    var existingTableNames = context.Database
+                        .SqlQueryRaw<string>("SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_type = 'BASE TABLE'")
+                        .ToList();
                     createTables = !existingTableNames.Intersect(_tablesToValidate, StringComparer.InvariantCultureIgnoreCase).Any();
                 }
                 else
                 {
                     //check whether tables are already created
-                    int numberOfTables = 0;
-                    foreach (var t1 in context.Database.SqlQuery<int>("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE table_type = 'BASE TABLE' "))
-                        numberOfTables = t1;
+                    var numberOfTables = context.Database
+                        .SqlQueryRaw<int>("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE table_type = 'BASE TABLE'")
+                        .ToList()
+                        .FirstOrDefault();
 
                     createTables = numberOfTables == 0;
                 }
 
                 if (createTables)
                 {
-                    //create all tables
-                    var dbCreationScript = ((IObjectContextAdapter)context).ObjectContext.CreateDatabaseScript();
-                    context.Database.ExecuteSqlCommand(dbCreationScript);
+                    //create all tables using EF Core
+                    context.Database.EnsureCreated();
 
-                    //Seed(context);
                     context.SaveChanges();
 
                     if (_customCommands != null && _customCommands.Length > 0)
                     {
                         foreach (var command in _customCommands)
-                            context.Database.ExecuteSqlCommand(command);
+                            context.Database.ExecuteSqlRaw(command);
                     }
                 }
             }

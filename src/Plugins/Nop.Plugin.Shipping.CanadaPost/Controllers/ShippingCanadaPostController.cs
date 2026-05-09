@@ -1,8 +1,9 @@
-﻿using System.Web.Mvc;
 using Nop.Plugin.Shipping.CanadaPost.Models;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Web.Framework.Controllers;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Plugin.Shipping.CanadaPost.Controllers
 {
@@ -32,7 +33,6 @@ namespace Nop.Plugin.Shipping.CanadaPost.Controllers
 
         #region Methods
 
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             var model = new CanadaPostShippingModel
@@ -47,7 +47,6 @@ namespace Nop.Plugin.Shipping.CanadaPost.Controllers
         }
 
         [HttpPost]
-        [ChildActionOnly]
         public ActionResult Configure(CanadaPostShippingModel model)
         {
             if (!ModelState.IsValid)

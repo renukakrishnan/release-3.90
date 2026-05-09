@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Data.Entity;
-using System.Data.Entity.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Nop.Core;
 using Nop.Data;
 using Nop.Plugin.Tax.FixedOrByCountryStateZip.Domain;
@@ -11,41 +10,29 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Data
     /// <summary>
     /// Object context
     /// </summary>
-    public class CountryStateZipObjectContext : DbContext, IDbContext
+    public class CountryStateZipObjectContext : IDbContext
     {
         #region Ctor
 
-        public CountryStateZipObjectContext(string nameOrConnectionString)
-            : base(nameOrConnectionString)
+        public CountryStateZipObjectContext()
         {
-            //((IObjectContextAdapter) this).ObjectContext.ContextOptions.LazyLoadingEnabled = true;
         }
 
-        #endregion
-
-        #region Utilities
-
-        protected override void OnModelCreating(DbModelBuilder modelBuilder)
-        {
-            modelBuilder.Configurations.Add(new TaxRateMap());
-
-            //disable EdmMetadata generation
-            //modelBuilder.Conventions.Remove<IncludeMetadataConvention>();
-            base.OnModelCreating(modelBuilder);
-        }
-        
         #endregion
 
         #region Methods
 
-        public string CreateDatabaseScript()
+        public DbSet<TEntity> Set<TEntity>() where TEntity : BaseEntity
         {
-            return ((IObjectContextAdapter)this).ObjectContext.CreateDatabaseScript();
+            throw new NotImplementedException();
         }
 
-        public new IDbSet<TEntity> Set<TEntity>() where TEntity : BaseEntity
+        /// <summary>
+        /// Save changes
+        /// </summary>
+        public int SaveChanges()
         {
-            return base.Set<TEntity>();
+            throw new NotImplementedException();
         }
 
         /// <summary>
@@ -54,9 +41,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Data
         public void Install()
         {
             //create the table
-            var dbScript = CreateDatabaseScript();
-            Database.ExecuteSqlCommand(dbScript);
-            SaveChanges();
+            this.ExecuteSqlCommand("CREATE TABLE [TaxRate] ([Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY, [StoreId] INT NOT NULL, [TaxCategoryId] INT NOT NULL, [CountryId] INT NOT NULL, [StateProvinceId] INT NOT NULL, [Zip] NVARCHAR(MAX) NULL, [Percentage] DECIMAL(18,4) NOT NULL)");
         }
 
         /// <summary>
@@ -65,9 +50,11 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Data
         public void Uninstall()
         {
             //drop the table
-            var tableName = this.GetTableName<TaxRate>();
-            //var tableName = "TaxRate";
-            this.DropPluginTable(tableName);
+            var dropSql = @"IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'TaxRate')
+BEGIN
+    DROP TABLE [TaxRate]
+END";
+            this.ExecuteSqlCommand(dropSql);
         }
 
         /// <summary>
@@ -113,45 +100,18 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Data
         /// <param name="entity">Entity</param>
         public void Detach(object entity)
         {
-            if (entity == null)
-                throw new ArgumentNullException("entity");
-
-            ((IObjectContextAdapter)this).ObjectContext.Detach(entity);
+            throw new NotImplementedException();
         }
-
-        #endregion
-
-        #region Properties
 
         /// <summary>
         /// Gets or sets a value indicating whether proxy creation setting is enabled (used in EF)
         /// </summary>
-        public virtual bool ProxyCreationEnabled
-        {
-            get
-            {
-                return Configuration.ProxyCreationEnabled;
-            }
-            set
-            {
-                Configuration.ProxyCreationEnabled = value;
-            }
-        }
+        public bool ProxyCreationEnabled { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether auto detect changes setting is enabled (used in EF)
         /// </summary>
-        public virtual bool AutoDetectChangesEnabled
-        {
-            get
-            {
-                return Configuration.AutoDetectChangesEnabled;
-            }
-            set
-            {
-                Configuration.AutoDetectChangesEnabled = value;
-            }
-        }
+        public bool AutoDetectChangesEnabled { get; set; }
 
         #endregion
     }

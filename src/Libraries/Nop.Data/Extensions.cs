@@ -1,5 +1,5 @@
-﻿using System;
-using System.Data.Entity.Core.Objects;
+using System;
+using Microsoft.EntityFrameworkCore;
 using Nop.Core;
 
 namespace Nop.Data
@@ -19,8 +19,14 @@ namespace Nop.Data
         /// <returns></returns>
         public static Type GetUnproxiedEntityType(this BaseEntity entity)
         {
-            var userType = ObjectContext.GetObjectType(entity.GetType());
-            return userType;
+            // In EF Core, proxy types are created by Castle.Core or similar
+            // The unproxied type is the base type if the current type is a proxy
+            var entityType = entity.GetType();
+            if (entityType.Namespace == "Castle.Proxies" || entityType.Assembly.IsDynamic)
+            {
+                return entityType.BaseType;
+            }
+            return entityType;
         }
     }
 }

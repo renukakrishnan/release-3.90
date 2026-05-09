@@ -1,19 +1,19 @@
 using System;
-using System.Web;
-using System.Web.Security;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Nop.Core.Domain.Customers;
 using Nop.Services.Customers;
 
 namespace Nop.Services.Authentication
 {
     /// <summary>
-    /// Authentication service
+    /// Authentication service (cookie-based for ASP.NET Core)
     /// </summary>
     public partial class FormsAuthenticationService : IAuthenticationService
     {
         #region Fields
 
-        private readonly HttpContextBase _httpContext;
+        private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly ICustomerService _customerService;
         private readonly CustomerSettings _customerSettings;
         private readonly TimeSpan _expirationTimeSpan;
@@ -27,40 +27,16 @@ namespace Nop.Services.Authentication
         /// <summary>
         /// Ctor
         /// </summary>
-        /// <param name="httpContext">HTTP context</param>
+        /// <param name="httpContextAccessor">HTTP context accessor</param>
         /// <param name="customerService">Customer service</param>
         /// <param name="customerSettings">Customer settings</param>
-        public FormsAuthenticationService(HttpContextBase httpContext,
+        public FormsAuthenticationService(IHttpContextAccessor httpContextAccessor,
             ICustomerService customerService, CustomerSettings customerSettings)
         {
-            this._httpContext = httpContext;
+            this._httpContextAccessor = httpContextAccessor;
             this._customerService = customerService;
             this._customerSettings = customerSettings;
-            this._expirationTimeSpan = FormsAuthentication.Timeout;
-        }
-
-        #endregion
-
-        #region Utilities
-
-        /// <summary>
-        /// Get authenticated customer
-        /// </summary>
-        /// <param name="ticket">Ticket</param>
-        /// <returns>Customer</returns>
-        protected virtual Customer GetAuthenticatedCustomerFromTicket(FormsAuthenticationTicket ticket)
-        {
-            if (ticket == null)
-                throw new ArgumentNullException("ticket");
-
-            var usernameOrEmail = ticket.UserData;
-
-            if (String.IsNullOrWhiteSpace(usernameOrEmail))
-                return null;
-            var customer = _customerSettings.UsernamesEnabled
-                ? _customerService.GetCustomerByUsername(usernameOrEmail)
-                : _customerService.GetCustomerByEmail(usernameOrEmail);
-            return customer;
+            this._expirationTimeSpan = TimeSpan.FromMinutes(30);
         }
 
         #endregion
@@ -74,33 +50,28 @@ namespace Nop.Services.Authentication
         /// <param name="createPersistentCookie">A value indicating whether to create a persistent cookie</param>
         public virtual void SignIn(Customer customer, bool createPersistentCookie)
         {
-            var now = DateTime.UtcNow.ToLocalTime();
+            var now = DateTime.UtcNow;
+            var usernameOrEmail = _customerSettings.UsernamesEnabled ? customer.Username : customer.Email;
 
-            var ticket = new FormsAuthenticationTicket(
-                1 /*version*/,
-                _customerSettings.UsernamesEnabled ? customer.Username : customer.Email,
-                now,
-                now.Add(_expirationTimeSpan),
-                createPersistentCookie,
-                _customerSettings.UsernamesEnabled ? customer.Username : customer.Email,
-                FormsAuthentication.FormsCookiePath);
-
-            var encryptedTicket = FormsAuthentication.Encrypt(ticket);
-
-            var cookie = new HttpCookie(FormsAuthentication.FormsCookieName, encryptedTicket);
-            cookie.HttpOnly = true;
-            if (ticket.IsPersistent)
+            var cookieOptions = new CookieOptions
             {
-                cookie.Expires = ticket.Expiration;
-            }
-            cookie.Secure = FormsAuthentication.RequireSSL;
-            cookie.Path = FormsAuthentication.FormsCookiePath;
-            if (FormsAuthentication.CookieDomain != null)
+                HttpOnly = true,
+                Secure = true,
+                Path = "/",
+                IsEssential = true
+            };
+
+            if (createPersistentCookie)
             {
-                cookie.Domain = FormsAuthentication.CookieDomain;
+                cookieOptions.Expires = now.Add(_expirationTimeSpan);
             }
 
-            _httpContext.Response.Cookies.Add(cookie);
+            var httpContext = _httpContextAccessor.HttpContext;
+            if (httpContext != null)
+            {
+                httpContext.Response.Cookies.Append("NopAuth", usernameOrEmail, cookieOptions);
+            }
+
             _cachedCustomer = customer;
         }
 
@@ -110,7 +81,11 @@ namespace Nop.Services.Authentication
         public virtual void SignOut()
         {
             _cachedCustomer = null;
-            FormsAuthentication.SignOut();
+            var httpContext = _httpContextAccessor.HttpContext;
+            if (httpContext != null)
+            {
+                httpContext.Response.Cookies.Delete("NopAuth");
+            }
         }
 
         /// <summary>
@@ -122,22 +97,27 @@ namespace Nop.Services.Authentication
             if (_cachedCustomer != null)
                 return _cachedCustomer;
 
-            if (_httpContext == null ||
-                _httpContext.Request == null ||
-                !_httpContext.Request.IsAuthenticated ||
-                !(_httpContext.User.Identity is FormsIdentity))
-            {
+            var httpContext = _httpContextAccessor.HttpContext;
+            if (httpContext == null || httpContext.Request == null)
                 return null;
-            }
 
-            var formsIdentity = (FormsIdentity)_httpContext.User.Identity;
-            var customer = GetAuthenticatedCustomerFromTicket(formsIdentity.Ticket);
-            if (customer != null && customer.Active && !customer.RequireReLogin && !customer.Deleted  && customer.IsRegistered())
+            // Try to get from cookie
+            if (!httpContext.Request.Cookies.TryGetValue("NopAuth", out var usernameOrEmail))
+                return null;
+
+            if (string.IsNullOrWhiteSpace(usernameOrEmail))
+                return null;
+
+            var customer = _customerSettings.UsernamesEnabled
+                ? _customerService.GetCustomerByUsername(usernameOrEmail)
+                : _customerService.GetCustomerByEmail(usernameOrEmail);
+
+            if (customer != null && customer.Active && !customer.RequireReLogin && !customer.Deleted && customer.IsRegistered())
                 _cachedCustomer = customer;
+
             return _cachedCustomer;
         }
 
         #endregion
-
     }
 }

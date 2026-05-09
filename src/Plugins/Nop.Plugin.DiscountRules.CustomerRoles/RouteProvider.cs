@@ -1,17 +1,18 @@
-﻿using System.Web.Mvc;
-using System.Web.Routing;
 using Nop.Web.Framework.Mvc.Routes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Plugin.DiscountRules.CustomerRoles
 {
     public partial class RouteProvider : IRouteProvider
     {
-        public void RegisterRoutes(RouteCollection routes)
+        public void RegisterRoutes(IEndpointRouteBuilder endpointRouteBuilder)
         {
-            routes.MapRoute("Plugin.DiscountRules.CustomerRoles.Configure",
-                 "Plugins/DiscountRulesCustomerRoles/Configure",
-                 new { controller = "DiscountRulesCustomerRoles", action = "Configure" },
-                 new[] { "Nop.Plugin.DiscountRules.CustomerRoles.Controllers" }
+            endpointRouteBuilder.MapControllerRoute(
+                name: "Plugin.DiscountRules.CustomerRoles.Configure",
+                pattern: "Plugins/DiscountRulesCustomerRoles/Configure",
+                defaults: new { controller = "DiscountRulesCustomerRoles", action = "Configure" }
             );
         }
         public int Priority

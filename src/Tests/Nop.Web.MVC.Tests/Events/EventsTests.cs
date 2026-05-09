@@ -1,9 +1,11 @@
-﻿using System;
+using System;
 using System.Linq;
 using Nop.Core.Configuration;
 using Nop.Core.Infrastructure;
 using Nop.Services.Events;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Events
 {
@@ -25,8 +27,8 @@ namespace Nop.Web.MVC.Tests.Events
         public void Can_find_consumers()
         {
             var types = _engine.ResolveAll<IConsumer<DateTime>>().ToList();
-            Assert.AreEqual(1, types.Count);
-            Assert.IsInstanceOf<DateTimeConsumer>(types[0]);
+            ClassicAssert.AreEqual(1, types.Count);
+            ClassicAssert.IsInstanceOf<DateTimeConsumer>(types[0]);
         }
 
         [Test]
@@ -38,7 +40,7 @@ namespace Nop.Web.MVC.Tests.Events
             var newDateTime = DateTime.Now.Subtract(TimeSpan.FromDays(5));
             _eventPublisher.Publish(newDateTime);
 
-            Assert.AreEqual(DateTimeConsumer.DateTime, newDateTime);
+            ClassicAssert.AreEqual(DateTimeConsumer.DateTime, newDateTime);
         }
     }
 }

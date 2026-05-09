@@ -1,8 +1,9 @@
-using System.Web.Routing;
 using Nop.Core.Plugins;
 using Nop.Services.Authentication.External;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Plugin.ExternalAuth.Facebook
 {

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using ImageResizer;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Processing;
 using Nop.Core;
 using Nop.Core.Data;
 using Nop.Core.Domain.Catalog;
@@ -330,6 +333,58 @@ namespace Nop.Services.Media
             File.WriteAllBytes(thumbFilePath, binary);
         }
 
+        /// <summary>
+        /// Resizes an image to the specified dimensions and returns the result as a byte array
+        /// </summary>
+        /// <param name="pictureBinary">Original picture binary</param>
+        /// <param name="newWidth">New width</param>
+        /// <param name="newHeight">New height</param>
+        /// <param name="quality">Image quality (1-100)</param>
+        /// <returns>Resized picture binary</returns>
+        protected virtual byte[] ResizeImage(byte[] pictureBinary, int newWidth, int newHeight, int quality)
+        {
+            using (var image = Image.Load(pictureBinary))
+            {
+                image.Mutate(x => x.Resize(new ResizeOptions
+                {
+                    Size = new Size(newWidth, newHeight),
+                    Mode = ResizeMode.Max
+                }));
+
+                using (var destStream = new MemoryStream())
+                {
+                    var encoder = GetImageEncoder(image, quality);
+                    image.Save(destStream, encoder);
+                    return destStream.ToArray();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the appropriate image encoder based on the image format
+        /// </summary>
+        /// <param name="image">The image</param>
+        /// <param name="quality">Quality setting</param>
+        /// <returns>Image encoder</returns>
+        protected virtual IImageEncoder GetImageEncoder(Image image, int quality)
+        {
+            var metadata = image.Metadata;
+            if (metadata.DecodedImageFormat != null)
+            {
+                var format = metadata.DecodedImageFormat;
+                if (format == JpegFormat.Instance)
+                {
+                    return new JpegEncoder { Quality = quality };
+                }
+                if (format == PngFormat.Instance)
+                {
+                    return new PngEncoder();
+                }
+            }
+            // Default to JPEG
+            return new JpegEncoder { Quality = quality };
+        }
+
         #endregion
 
         #region Getting picture local path/URL methods
@@ -401,21 +456,12 @@ namespace Nop.Services.Media
                 var thumbFilePath = GetThumbLocalPath(thumbFileName);
                 if (!GeneratedThumbExists(thumbFilePath, thumbFileName))
                 {
-                    using (var b = new Bitmap(filePath))
+                    var pictureBinary = File.ReadAllBytes(filePath);
+                    using (var image = Image.Load(pictureBinary))
                     {
-                        using (var destStream = new MemoryStream())
-                        {
-                            var newSize = CalculateDimensions(b.Size, targetSize);
-                            ImageBuilder.Current.Build(b, destStream, new ResizeSettings
-                            {
-                                Width = newSize.Width,
-                                Height = newSize.Height,
-                                Scale = ScaleMode.Both,
-                                Quality = _mediaSettings.DefaultImageQuality
-                            });
-                            var destBinary = destStream.ToArray();
-                            SaveThumb(thumbFilePath, thumbFileName, "", destBinary);
-                        }
+                        var newSize = CalculateDimensions(image.Size, targetSize);
+                        var destBinary = ResizeImage(pictureBinary, newSize.Width, newSize.Height, _mediaSettings.DefaultImageQuality);
+                        SaveThumb(thumbFilePath, thumbFileName, "", destBinary);
                     }
                 }
                 var url = GetThumbUrl(thumbFileName, storeLocation);
@@ -519,39 +565,20 @@ namespace Nop.Services.Media
                         //resizing required
                         if (targetSize != 0)
                         {
-                            using (var stream = new MemoryStream(pictureBinary))
+                            try
                             {
-                                Bitmap b = null;
-                                try
+                                using (var image = Image.Load(pictureBinary))
                                 {
-                                    //try-catch to ensure that picture binary is really OK. Otherwise, we can get "Parameter is not valid" exception if binary is corrupted for some reasons
-                                    b = new Bitmap(stream);
+                                    var newSize = CalculateDimensions(image.Size, targetSize);
+                                    pictureBinaryResized = ResizeImage(pictureBinary, newSize.Width, newSize.Height, _mediaSettings.DefaultImageQuality);
                                 }
-                                catch (ArgumentException exc)
-                                {
-                                    _logger.Error(string.Format("Error generating picture thumb. ID={0}", picture.Id),
-                                        exc);
-                                }
-
-                                if (b == null)
-                                {
-                                    //bitmap could not be loaded for some reasons
-                                    return url;
-                                }
-
-                                using (var destStream = new MemoryStream())
-                                {
-                                    var newSize = CalculateDimensions(b.Size, targetSize);
-                                    ImageBuilder.Current.Build(b, destStream, new ResizeSettings
-                                    {
-                                        Width = newSize.Width,
-                                        Height = newSize.Height,
-                                        Scale = ScaleMode.Both,
-                                        Quality = _mediaSettings.DefaultImageQuality
-                                    });
-                                    pictureBinaryResized = destStream.ToArray();
-                                    b.Dispose();
-                                }
+                            }
+                            catch (Exception exc)
+                            {
+                                _logger.Error(string.Format("Error generating picture thumb. ID={0}", picture.Id),
+                                    exc);
+                                //image could not be loaded for some reasons
+                                return url;
                             }
                         }
                         else
@@ -796,15 +823,24 @@ namespace Nop.Services.Media
         /// <returns>Picture binary or throws an exception</returns>
         public virtual byte[] ValidatePicture(byte[] pictureBinary, string mimeType)
         {
-            using (var destStream = new MemoryStream())
+            using (var image = Image.Load(pictureBinary))
             {
-                ImageBuilder.Current.Build(pictureBinary, destStream, new ResizeSettings
+                // Only resize if the image exceeds maximum dimensions
+                if (image.Width > _mediaSettings.MaximumImageSize || image.Height > _mediaSettings.MaximumImageSize)
                 {
-                    MaxWidth = _mediaSettings.MaximumImageSize,
-                    MaxHeight = _mediaSettings.MaximumImageSize,
-                    Quality = _mediaSettings.DefaultImageQuality
-                });
-                return destStream.ToArray();
+                    image.Mutate(x => x.Resize(new ResizeOptions
+                    {
+                        Size = new Size(_mediaSettings.MaximumImageSize, _mediaSettings.MaximumImageSize),
+                        Mode = ResizeMode.Max
+                    }));
+                }
+
+                using (var destStream = new MemoryStream())
+                {
+                    var encoder = GetImageEncoder(image, _mediaSettings.DefaultImageQuality);
+                    image.Save(destStream, encoder);
+                    return destStream.ToArray();
+                }
             }
         }
 
@@ -887,16 +923,6 @@ namespace Nop.Services.Media
                         {
                             var pictureBinary = LoadPictureBinary(picture, !value);
 
-                            //we used the code below before. but it's too slow
-                            //let's do it manually (uncommented code) - copy some logic from "UpdatePicture" method
-                            /*just update a picture (all required logic is in "UpdatePicture" method)
-                            we do not validate picture binary here to ensure that no exception ("Parameter is not valid") will be thrown when "moving" pictures
-                            UpdatePicture(picture.Id,
-                                          pictureBinary,
-                                          picture.MimeType,
-                                          picture.SeoFilename,
-                                          true,
-                                          false);*/
                             if (value)
                                 //delete from file system. now it's in the database
                                 DeletePictureOnFileSystem(picture);
@@ -906,8 +932,6 @@ namespace Nop.Services.Media
                             //update appropriate properties
                             picture.PictureBinary = value ? pictureBinary : new byte[0];
                             picture.IsNew = true;
-                            //raise event?
-                            //_eventPublisher.EntityUpdated(picture);
                         }
                         //save all at once
                         _pictureRepository.Update(pictures);

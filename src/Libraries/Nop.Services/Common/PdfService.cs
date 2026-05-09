@@ -1,12 +1,20 @@
-﻿// RTL Support provided by Credo inc (www.credo.co.il  ||   info@credo.co.il)
+// RTL Support provided by Credo inc (www.credo.co.il  ||   info@credo.co.il)
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using iTextSharp.text;
-using iTextSharp.text.pdf;
+using iText.Kernel.Colors;
+using iText.Kernel.Font;
+using iText.Kernel.Geom;
+using iText.Kernel.Pdf;
+using iText.Kernel.Pdf.Canvas;
+using iText.Layout;
+using iText.Layout.Element;
+using iText.Layout.Properties;
+using iText.IO.Font;
+using iText.IO.Image;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
@@ -118,7 +126,7 @@ namespace Nop.Services.Common
         /// Get font
         /// </summary>
         /// <returns>Font</returns>
-        protected virtual Font GetFont()
+        protected virtual PdfFont GetFont()
         {
             //nopCommerce supports unicode characters
             //nopCommerce uses Free Serif font by default (~/App_Data/Pdf/FreeSerif.ttf file)
@@ -130,25 +138,14 @@ namespace Nop.Services.Common
         /// </summary>
         /// <param name="fontFileName">Font file name</param>
         /// <returns>Font</returns>
-        protected virtual Font GetFont(string fontFileName)
+        protected virtual PdfFont GetFont(string fontFileName)
         {
             if (fontFileName == null)
                 throw new ArgumentNullException("fontFileName");
 
-            string fontPath = Path.Combine(CommonHelper.MapPath("~/App_Data/Pdf/"), fontFileName);
-            var baseFont = BaseFont.CreateFont(fontPath, BaseFont.IDENTITY_H, BaseFont.EMBEDDED);
-            var font = new Font(baseFont, 10, Font.NORMAL);
+            string fontPath = System.IO.Path.Combine(CommonHelper.MapPath("~/App_Data/Pdf/"), fontFileName);
+            var font = PdfFontFactory.CreateFont(fontPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.PREFER_EMBEDDED);
             return font;
-        }
-
-        /// <summary>
-        /// Get font direction
-        /// </summary>
-        /// <param name="lang">Language</param>
-        /// <returns>Font direction</returns>
-        protected virtual int GetDirection(Language lang)
-        {
-            return lang.Rtl ? PdfWriter.RUN_DIRECTION_RTL : PdfWriter.RUN_DIRECTION_LTR;
         }
 
         /// <summary>
@@ -157,13 +154,32 @@ namespace Nop.Services.Common
         /// <param name="lang">Language</param>
         /// <param name="isOpposite">Is opposite?</param>
         /// <returns>Element alignment</returns>
-        protected virtual int GetAlignment(Language lang, bool isOpposite = false)
+        protected virtual TextAlignment GetAlignment(Language lang, bool isOpposite = false)
         {
-            //if we need the element to be opposite, like logo etc`.
             if (!isOpposite)
-                return lang.Rtl ? Element.ALIGN_RIGHT : Element.ALIGN_LEFT;
+                return lang.Rtl ? TextAlignment.RIGHT : TextAlignment.LEFT;
             
-            return lang.Rtl ? Element.ALIGN_LEFT : Element.ALIGN_RIGHT;
+            return lang.Rtl ? TextAlignment.LEFT : TextAlignment.RIGHT;
+        }
+
+        /// <summary>
+        /// Creates a cell with text and optional styling
+        /// </summary>
+        protected virtual Cell CreateCell(string text, PdfFont font, float fontSize = 10f, bool bold = false, 
+            Color backgroundColor = null, TextAlignment? alignment = null, bool noBorder = false)
+        {
+            var paragraph = new Paragraph(text ?? string.Empty).SetFont(font).SetFontSize(fontSize);
+            if (bold)
+                paragraph.SetBold();
+            
+            var cell = new Cell().Add(paragraph);
+            if (backgroundColor != null)
+                cell.SetBackgroundColor(backgroundColor);
+            if (alignment.HasValue)
+                cell.SetTextAlignment(alignment.Value);
+            if (noBorder)
+                cell.SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+            return cell;
         }
 
         #endregion
@@ -183,7 +199,7 @@ namespace Nop.Services.Common
                 throw new ArgumentNullException("order");
 
             string fileName = string.Format("order_{0}_{1}.pdf", order.OrderGuid, CommonHelper.GenerateRandomDigitCode(4));
-            string filePath = Path.Combine(CommonHelper.MapPath("~/content/files/ExportImport"), fileName);
+            string filePath = System.IO.Path.Combine(CommonHelper.MapPath("~/content/files/ExportImport"), fileName);
             using (var fileStream = new FileStream(filePath, FileMode.Create))
             {
                 var orders = new List<Order>();
@@ -215,18 +231,13 @@ namespace Nop.Services.Common
                 pageSize = PageSize.LETTER;
             }
 
-
-            var doc = new Document(pageSize);
-            var pdfWriter = PdfWriter.GetInstance(doc, stream);
-            doc.Open();
+            var pdfWriter = new PdfWriter(stream);
+            var pdfDoc = new PdfDocument(pdfWriter);
+            pdfDoc.SetDefaultPageSize(pageSize);
+            var doc = new Document(pdfDoc);
 
             //fonts
-            var titleFont = GetFont();
-            titleFont.SetStyle(Font.BOLD);
-            titleFont.Color = BaseColor.BLACK;
-            var font = GetFont();
-            var attributesFont = GetFont();
-            attributesFont.SetStyle(Font.ITALIC);
+            var pdfFont = GetFont();
 
             int ordCount = orders.Count;
             int ordNum = 0;
@@ -250,96 +261,82 @@ namespace Nop.Services.Common
                 var logoExists = logoPicture != null;
 
                 //header
-                var headerTable = new PdfPTable(logoExists ? 2 : 1);
-                headerTable.RunDirection = GetDirection(lang);
-                headerTable.DefaultCell.Border = Rectangle.NO_BORDER;
+                var headerTable = new Table(logoExists ? 2 : 1).UseAllAvailableWidth();
+                if (logoExists)
+                {
+                    if (lang.Rtl)
+                        headerTable.SetWidth(UnitValue.CreatePercentValue(100));
+                    else
+                        headerTable.SetWidth(UnitValue.CreatePercentValue(100));
+                }
 
                 //store info
                 var store = _storeService.GetStoreById(order.StoreId) ?? _storeContext.CurrentStore;
-                var anchor = new Anchor(store.Url.Trim(new [] { '/' }), font);
-                anchor.Reference = store.Url;
 
-                var cellHeader = new PdfPCell(new Phrase(String.Format(_localizationService.GetResource("PDFInvoice.Order#", lang.Id), order.CustomOrderNumber), titleFont));
-                cellHeader.Phrase.Add(new Phrase(Environment.NewLine));
-                cellHeader.Phrase.Add(new Phrase(anchor));
-                cellHeader.Phrase.Add(new Phrase(Environment.NewLine));
-                cellHeader.Phrase.Add(new Phrase(String.Format(_localizationService.GetResource("PDFInvoice.OrderDate", lang.Id), _dateTimeHelper.ConvertToUserTime(order.CreatedOnUtc, DateTimeKind.Utc).ToString("D", new CultureInfo(lang.LanguageCulture))), font));
-                cellHeader.Phrase.Add(new Phrase(Environment.NewLine));
-                cellHeader.Phrase.Add(new Phrase(Environment.NewLine));
-                cellHeader.HorizontalAlignment = Element.ALIGN_LEFT;
-                cellHeader.Border = Rectangle.NO_BORDER;
+                var headerText = new Paragraph()
+                    .SetFont(pdfFont)
+                    .SetFontSize(10);
+                headerText.Add(new Text(String.Format(_localizationService.GetResource("PDFInvoice.Order#", lang.Id), order.CustomOrderNumber)).SetBold().SetFontSize(14));
+                headerText.Add("\n");
+                headerText.Add(new Text(store.Url.Trim(new[] { '/' })));
+                headerText.Add("\n");
+                headerText.Add(new Text(String.Format(_localizationService.GetResource("PDFInvoice.OrderDate", lang.Id), _dateTimeHelper.ConvertToUserTime(order.CreatedOnUtc, DateTimeKind.Utc).ToString("D", new CultureInfo(lang.LanguageCulture)))));
+                headerText.Add("\n\n");
 
+                var cellHeader = new Cell().Add(headerText).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
                 headerTable.AddCell(cellHeader);
-
-                if (logoExists)
-                    if (lang.Rtl)
-                        headerTable.SetWidths(new[] { 0.2f, 0.8f });
-                    else
-                        headerTable.SetWidths(new[] { 0.8f, 0.2f });
-                headerTable.WidthPercentage = 100f;
 
                 //logo               
                 if (logoExists)
                 {
                     var logoFilePath = _pictureService.GetThumbLocalPath(logoPicture, 0, false);
-                    var logo = Image.GetInstance(logoFilePath);
-                    logo.Alignment = GetAlignment(lang, true);
-                    logo.ScaleToFit(65f, 65f);
-
-                    var cellLogo = new PdfPCell();
-                    cellLogo.Border = Rectangle.NO_BORDER;
-                    cellLogo.AddElement(logo);
+                    var logoImage = ImageDataFactory.Create(logoFilePath);
+                    var logo = new iText.Layout.Element.Image(logoImage).ScaleToFit(65f, 65f);
+                    
+                    var cellLogo = new Cell().Add(logo).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+                    cellLogo.SetTextAlignment(GetAlignment(lang, true));
                     headerTable.AddCell(cellLogo);
                 }
-                doc.Add(headerTable); 
+                doc.Add(headerTable);
 
                 #endregion
 
                 #region Addresses
 
-                var addressTable = new PdfPTable(2);
-                addressTable.RunDirection = GetDirection(lang);
-                addressTable.DefaultCell.Border = Rectangle.NO_BORDER;
-                addressTable.WidthPercentage = 100f;
-                addressTable.SetWidths(new[] { 50, 50 });
+                var addressTable = new Table(2).UseAllAvailableWidth();
 
                 //billing info
-                var billingAddress = new PdfPTable(1);
-                billingAddress.DefaultCell.Border = Rectangle.NO_BORDER;
-                billingAddress.RunDirection = GetDirection(lang);
-
-                billingAddress.AddCell(new Paragraph(_localizationService.GetResource("PDFInvoice.BillingInformation", lang.Id), titleFont));
+                var billingParagraph = new Paragraph().SetFont(pdfFont).SetFontSize(10);
+                billingParagraph.Add(new Text(_localizationService.GetResource("PDFInvoice.BillingInformation", lang.Id)).SetBold().SetFontSize(12));
+                billingParagraph.Add("\n");
 
                 if (_addressSettings.CompanyEnabled && !String.IsNullOrEmpty(order.BillingAddress.Company))
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Company", lang.Id), order.BillingAddress.Company), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Company", lang.Id), order.BillingAddress.Company) + "\n");
 
-                billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Name", lang.Id), order.BillingAddress.FirstName + " " + order.BillingAddress.LastName), font));
+                billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Name", lang.Id), order.BillingAddress.FirstName + " " + order.BillingAddress.LastName) + "\n");
                 if (_addressSettings.PhoneEnabled)
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Phone", lang.Id), order.BillingAddress.PhoneNumber), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Phone", lang.Id), order.BillingAddress.PhoneNumber) + "\n");
                 if (_addressSettings.FaxEnabled && !String.IsNullOrEmpty(order.BillingAddress.FaxNumber))
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Fax", lang.Id), order.BillingAddress.FaxNumber), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Fax", lang.Id), order.BillingAddress.FaxNumber) + "\n");
                 if (_addressSettings.StreetAddressEnabled)
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.BillingAddress.Address1), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.BillingAddress.Address1) + "\n");
                 if (_addressSettings.StreetAddress2Enabled && !String.IsNullOrEmpty(order.BillingAddress.Address2))
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address2", lang.Id), order.BillingAddress.Address2), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address2", lang.Id), order.BillingAddress.Address2) + "\n");
                 if (_addressSettings.CityEnabled || _addressSettings.StateProvinceEnabled || _addressSettings.ZipPostalCodeEnabled)
-                    billingAddress.AddCell(new Paragraph("   " + String.Format("{0}, {1} {2}", order.BillingAddress.City, order.BillingAddress.StateProvince != null ? order.BillingAddress.StateProvince.GetLocalized(x => x.Name, lang.Id) : "", order.BillingAddress.ZipPostalCode), font));
+                    billingParagraph.Add("   " + String.Format("{0}, {1} {2}", order.BillingAddress.City, order.BillingAddress.StateProvince != null ? order.BillingAddress.StateProvince.GetLocalized(x => x.Name, lang.Id) : "", order.BillingAddress.ZipPostalCode) + "\n");
                 if (_addressSettings.CountryEnabled && order.BillingAddress.Country != null)
-                    billingAddress.AddCell(new Paragraph("   " + order.BillingAddress.Country.GetLocalized(x => x.Name, lang.Id), font));
+                    billingParagraph.Add("   " + order.BillingAddress.Country.GetLocalized(x => x.Name, lang.Id) + "\n");
 
                 //VAT number
                 if (!String.IsNullOrEmpty(order.VatNumber))
-                    billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.VATNumber", lang.Id), order.VatNumber), font));
+                    billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.VATNumber", lang.Id), order.VatNumber) + "\n");
 
                 //custom attributes
-                var customBillingAddressAttributes = _addressAttributeFormatter.FormatAttributes( order.BillingAddress.CustomAttributes);
+                var customBillingAddressAttributes = _addressAttributeFormatter.FormatAttributes(order.BillingAddress.CustomAttributes);
                 if (!String.IsNullOrEmpty(customBillingAddressAttributes))
                 {
-                    //TODO: we should add padding to each line (in case if we have sevaral custom address attributes)
-                    billingAddress.AddCell(new Paragraph("   " + HtmlHelper.ConvertHtmlToPlainText(customBillingAddressAttributes, true, true), font));
+                    billingParagraph.Add("   " + HtmlHelper.ConvertHtmlToPlainText(customBillingAddressAttributes, true, true) + "\n");
                 }
-
-
 
                 //vendors payment details
                 if (vendorId == 0)
@@ -349,9 +346,8 @@ namespace Nop.Services.Common
                     string paymentMethodStr = paymentMethod != null ? paymentMethod.GetLocalizedFriendlyName(_localizationService, lang.Id) : order.PaymentMethodSystemName;
                     if (!String.IsNullOrEmpty(paymentMethodStr))
                     {
-                        billingAddress.AddCell(new Paragraph(" "));
-                        billingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.PaymentMethod", lang.Id), paymentMethodStr), font));
-                        billingAddress.AddCell(new Paragraph());
+                        billingParagraph.Add("\n");
+                        billingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.PaymentMethod", lang.Id), paymentMethodStr) + "\n");
                     }
 
                     //custom values
@@ -360,78 +356,69 @@ namespace Nop.Services.Common
                     {
                         foreach (var item in customValues)
                         {
-                            billingAddress.AddCell(new Paragraph(" "));
-                            billingAddress.AddCell(new Paragraph("   " + item.Key + ": " + item.Value, font));
-                            billingAddress.AddCell(new Paragraph());
+                            billingParagraph.Add("\n");
+                            billingParagraph.Add("   " + item.Key + ": " + item.Value + "\n");
                         }
                     }
                 }
-                addressTable.AddCell(billingAddress);
+
+                var billingCell = new Cell().Add(billingParagraph).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+                addressTable.AddCell(billingCell);
 
                 //shipping info
-                var shippingAddress = new PdfPTable(1);
-                shippingAddress.DefaultCell.Border = Rectangle.NO_BORDER;
-                shippingAddress.RunDirection = GetDirection(lang);
+                var shippingParagraph = new Paragraph().SetFont(pdfFont).SetFontSize(10);
 
                 if (order.ShippingStatus != ShippingStatus.ShippingNotRequired)
                 {
-                    //cell = new PdfPCell();
-                    //cell.Border = Rectangle.NO_BORDER;
-
                     if (!order.PickUpInStore)
                     {
                         if (order.ShippingAddress == null)
                             throw new NopException(string.Format("Shipping is required, but address is not available. Order ID = {0}", order.Id));
 
-                        shippingAddress.AddCell(new Paragraph(_localizationService.GetResource("PDFInvoice.ShippingInformation", lang.Id), titleFont));
+                        shippingParagraph.Add(new Text(_localizationService.GetResource("PDFInvoice.ShippingInformation", lang.Id)).SetBold().SetFontSize(12));
+                        shippingParagraph.Add("\n");
                         if (!String.IsNullOrEmpty(order.ShippingAddress.Company))
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Company", lang.Id), order.ShippingAddress.Company), font));
-                        shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Name", lang.Id), order.ShippingAddress.FirstName + " " + order.ShippingAddress.LastName), font));
+                            shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Company", lang.Id), order.ShippingAddress.Company) + "\n");
+                        shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Name", lang.Id), order.ShippingAddress.FirstName + " " + order.ShippingAddress.LastName) + "\n");
                         if (_addressSettings.PhoneEnabled)
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Phone", lang.Id), order.ShippingAddress.PhoneNumber), font));
+                            shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Phone", lang.Id), order.ShippingAddress.PhoneNumber) + "\n");
                         if (_addressSettings.FaxEnabled && !String.IsNullOrEmpty(order.ShippingAddress.FaxNumber))
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Fax", lang.Id), order.ShippingAddress.FaxNumber), font));
+                            shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Fax", lang.Id), order.ShippingAddress.FaxNumber) + "\n");
                         if (_addressSettings.StreetAddressEnabled)
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.ShippingAddress.Address1), font));
+                            shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.ShippingAddress.Address1) + "\n");
                         if (_addressSettings.StreetAddress2Enabled && !String.IsNullOrEmpty(order.ShippingAddress.Address2))
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address2", lang.Id), order.ShippingAddress.Address2), font));
+                            shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.Address2", lang.Id), order.ShippingAddress.Address2) + "\n");
                         if (_addressSettings.CityEnabled || _addressSettings.StateProvinceEnabled || _addressSettings.ZipPostalCodeEnabled)
-                            shippingAddress.AddCell(new Paragraph("   " + String.Format("{0}, {1} {2}", order.ShippingAddress.City, order.ShippingAddress.StateProvince != null ? order.ShippingAddress.StateProvince.GetLocalized(x => x.Name, lang.Id) : "", order.ShippingAddress.ZipPostalCode), font));
+                            shippingParagraph.Add("   " + String.Format("{0}, {1} {2}", order.ShippingAddress.City, order.ShippingAddress.StateProvince != null ? order.ShippingAddress.StateProvince.GetLocalized(x => x.Name, lang.Id) : "", order.ShippingAddress.ZipPostalCode) + "\n");
                         if (_addressSettings.CountryEnabled && order.ShippingAddress.Country != null)
-                            shippingAddress.AddCell(new Paragraph("   " + order.ShippingAddress.Country.GetLocalized(x => x.Name, lang.Id), font));
+                            shippingParagraph.Add("   " + order.ShippingAddress.Country.GetLocalized(x => x.Name, lang.Id) + "\n");
                         //custom attributes
                         var customShippingAddressAttributes = _addressAttributeFormatter.FormatAttributes(order.ShippingAddress.CustomAttributes);
                         if (!String.IsNullOrEmpty(customShippingAddressAttributes))
                         {
-                            //TODO: we should add padding to each line (in case if we have sevaral custom address attributes)
-                            shippingAddress.AddCell(new Paragraph("   " + HtmlHelper.ConvertHtmlToPlainText(customShippingAddressAttributes, true, true), font));
+                            shippingParagraph.Add("   " + HtmlHelper.ConvertHtmlToPlainText(customShippingAddressAttributes, true, true) + "\n");
                         }
-                        shippingAddress.AddCell(new Paragraph(" "));
+                        shippingParagraph.Add("\n");
                     }
-                    else
-                        if (order.PickupAddress != null)
-                        {
-                            shippingAddress.AddCell(new Paragraph(_localizationService.GetResource("PDFInvoice.Pickup", lang.Id), titleFont));
-                            if (!string.IsNullOrEmpty(order.PickupAddress.Address1))
-                                shippingAddress.AddCell(new Paragraph(string.Format("   {0}", string.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.PickupAddress.Address1)), font));
-                            if (!string.IsNullOrEmpty(order.PickupAddress.City))
-                                shippingAddress.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.City), font));
-                            if (order.PickupAddress.Country != null)
-                                shippingAddress.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.Country.GetLocalized(x => x.Name, lang.Id)), font));
-                            if (!string.IsNullOrEmpty(order.PickupAddress.ZipPostalCode))
-                                shippingAddress.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.ZipPostalCode), font));
-                            shippingAddress.AddCell(new Paragraph(" "));
-                        }
-                    shippingAddress.AddCell(new Paragraph("   " + String.Format(_localizationService.GetResource("PDFInvoice.ShippingMethod", lang.Id), order.ShippingMethod), font));
-                    shippingAddress.AddCell(new Paragraph());
+                    else if (order.PickupAddress != null)
+                    {
+                        shippingParagraph.Add(new Text(_localizationService.GetResource("PDFInvoice.Pickup", lang.Id)).SetBold().SetFontSize(12));
+                        shippingParagraph.Add("\n");
+                        if (!string.IsNullOrEmpty(order.PickupAddress.Address1))
+                            shippingParagraph.Add(string.Format("   {0}", string.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.PickupAddress.Address1)) + "\n");
+                        if (!string.IsNullOrEmpty(order.PickupAddress.City))
+                            shippingParagraph.Add(string.Format("   {0}", order.PickupAddress.City) + "\n");
+                        if (order.PickupAddress.Country != null)
+                            shippingParagraph.Add(string.Format("   {0}", order.PickupAddress.Country.GetLocalized(x => x.Name, lang.Id)) + "\n");
+                        if (!string.IsNullOrEmpty(order.PickupAddress.ZipPostalCode))
+                            shippingParagraph.Add(string.Format("   {0}", order.PickupAddress.ZipPostalCode) + "\n");
+                        shippingParagraph.Add("\n");
+                    }
+                    shippingParagraph.Add("   " + String.Format(_localizationService.GetResource("PDFInvoice.ShippingMethod", lang.Id), order.ShippingMethod) + "\n");
+                }
 
-                    addressTable.AddCell(shippingAddress);
-                }
-                else
-                {
-                    shippingAddress.AddCell(new Paragraph());
-                    addressTable.AddCell(shippingAddress);
-                }
+                var shippingCell = new Cell().Add(shippingParagraph).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+                addressTable.AddCell(shippingCell);
 
                 doc.Add(addressTable);
                 doc.Add(new Paragraph(" "));
@@ -441,66 +428,31 @@ namespace Nop.Services.Common
                 #region Products
 
                 //products
-                var productsHeader = new PdfPTable(1);
-                productsHeader.RunDirection = GetDirection(lang);
-                productsHeader.WidthPercentage = 100f;
-                var cellProducts = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.Product(s)", lang.Id), titleFont));
-                cellProducts.Border = Rectangle.NO_BORDER;
-                productsHeader.AddCell(cellProducts);
-                doc.Add(productsHeader);
+                doc.Add(new Paragraph(_localizationService.GetResource("PDFInvoice.Product(s)", lang.Id)).SetFont(pdfFont).SetBold().SetFontSize(12));
                 doc.Add(new Paragraph(" "));
-
 
                 var orderItems = order.OrderItems;
 
-                var productsTable = new PdfPTable(_catalogSettings.ShowSkuOnProductDetailsPage ? 5 : 4);
-                productsTable.RunDirection = GetDirection(lang);
-                productsTable.WidthPercentage = 100f;
-                if (lang.Rtl)
-                {
-                    productsTable.SetWidths(_catalogSettings.ShowSkuOnProductDetailsPage
-                        ? new[] {15, 10, 15, 15, 45}
-                        : new[] {20, 10, 20, 50});
-                }
-                else
-                {
-                    productsTable.SetWidths(_catalogSettings.ShowSkuOnProductDetailsPage
-                        ? new[] {45, 15, 15, 10, 15}
-                        : new[] {50, 20, 10, 20});
-                }
+                var numColumns = _catalogSettings.ShowSkuOnProductDetailsPage ? 5 : 4;
+                var productsTable = new Table(numColumns).UseAllAvailableWidth();
 
                 //product name
-                var cellProductItem = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.ProductName", lang.Id), font));
-                cellProductItem.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cellProductItem);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.ProductName", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 //SKU
                 if (_catalogSettings.ShowSkuOnProductDetailsPage)
                 {
-                    cellProductItem = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.SKU", lang.Id), font));
-                    cellProductItem.BackgroundColor = BaseColor.LIGHT_GRAY;
-                    cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                    productsTable.AddCell(cellProductItem);
+                    productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.SKU", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
                 }
 
                 //price
-                cellProductItem = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.ProductPrice", lang.Id), font));
-                cellProductItem.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cellProductItem);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.ProductPrice", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 //qty
-                cellProductItem = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.ProductQuantity", lang.Id), font));
-                cellProductItem.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cellProductItem);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.ProductQuantity", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 //total
-                cellProductItem = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.ProductTotal", lang.Id), font));
-                cellProductItem.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cellProductItem);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.ProductTotal", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 foreach (var orderItem in orderItems)
                 {
@@ -510,19 +462,14 @@ namespace Nop.Services.Common
                     if (vendorId > 0 && p.VendorId != vendorId)
                         continue;
 
-                    var pAttribTable = new PdfPTable(1);
-                    pAttribTable.RunDirection = GetDirection(lang);
-                    pAttribTable.DefaultCell.Border = Rectangle.NO_BORDER;
-                    
                     //product name
                     string name = p.GetLocalized(x => x.Name, lang.Id);
-                    pAttribTable.AddCell(new Paragraph(name, font));
-                    cellProductItem.AddElement(new Paragraph(name, font));
+                    var productCell = new Cell();
+                    productCell.Add(new Paragraph(name).SetFont(pdfFont).SetFontSize(10));
                     //attributes
                     if (!String.IsNullOrEmpty(orderItem.AttributeDescription))
                     {
-                        var attributesParagraph = new Paragraph(HtmlHelper.ConvertHtmlToPlainText(orderItem.AttributeDescription, true, true), attributesFont);
-                        pAttribTable.AddCell(attributesParagraph);
+                        productCell.Add(new Paragraph(HtmlHelper.ConvertHtmlToPlainText(orderItem.AttributeDescription, true, true)).SetFont(pdfFont).SetFontSize(9).SetItalic());
                     }
                     //rental info
                     if (orderItem.Product.IsRental)
@@ -531,61 +478,47 @@ namespace Nop.Services.Common
                         var rentalEndDate = orderItem.RentalEndDateUtc.HasValue ? orderItem.Product.FormatRentalDate(orderItem.RentalEndDateUtc.Value) : "";
                         var rentalInfo = string.Format(_localizationService.GetResource("Order.Rental.FormattedDate"),
                             rentalStartDate, rentalEndDate);
-
-                        var rentalInfoParagraph = new Paragraph(rentalInfo, attributesFont);
-                        pAttribTable.AddCell(rentalInfoParagraph);
+                        productCell.Add(new Paragraph(rentalInfo).SetFont(pdfFont).SetFontSize(9).SetItalic());
                     }
-                    productsTable.AddCell(pAttribTable);
+                    productsTable.AddCell(productCell);
 
                     //SKU
                     if (_catalogSettings.ShowSkuOnProductDetailsPage)
                     {
                         var sku = p.FormatSku(orderItem.AttributesXml, _productAttributeParser);
-                        cellProductItem = new PdfPCell(new Phrase(sku ?? String.Empty, font));
-                        cellProductItem.HorizontalAlignment = Element.ALIGN_CENTER;
-                        productsTable.AddCell(cellProductItem);
+                        productsTable.AddCell(CreateCell(sku ?? String.Empty, pdfFont, alignment: TextAlignment.CENTER));
                     }
 
                     //price
                     string unitPrice;
                     if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax)
                     {
-                        //including tax
                         var unitPriceInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(orderItem.UnitPriceInclTax, order.CurrencyRate);
                         unitPrice = _priceFormatter.FormatPrice(unitPriceInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
                     }
                     else
                     {
-                        //excluding tax
                         var unitPriceExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(orderItem.UnitPriceExclTax, order.CurrencyRate);
                         unitPrice = _priceFormatter.FormatPrice(unitPriceExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
                     }
-                    cellProductItem = new PdfPCell(new Phrase(unitPrice, font));
-                    cellProductItem.HorizontalAlignment = Element.ALIGN_LEFT;
-                    productsTable.AddCell(cellProductItem);
+                    productsTable.AddCell(CreateCell(unitPrice, pdfFont, alignment: TextAlignment.LEFT));
 
                     //qty
-                    cellProductItem = new PdfPCell(new Phrase(orderItem.Quantity.ToString(), font));
-                    cellProductItem.HorizontalAlignment = Element.ALIGN_LEFT;
-                    productsTable.AddCell(cellProductItem);
+                    productsTable.AddCell(CreateCell(orderItem.Quantity.ToString(), pdfFont, alignment: TextAlignment.LEFT));
 
                     //total
-                    string subTotal; 
+                    string subTotal;
                     if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax)
                     {
-                        //including tax
                         var priceInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(orderItem.PriceInclTax, order.CurrencyRate);
                         subTotal = _priceFormatter.FormatPrice(priceInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
                     }
                     else
                     {
-                        //excluding tax
                         var priceExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(orderItem.PriceExclTax, order.CurrencyRate);
                         subTotal = _priceFormatter.FormatPrice(priceExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
                     }
-                    cellProductItem = new PdfPCell(new Phrase(subTotal, font));
-                    cellProductItem.HorizontalAlignment = Element.ALIGN_LEFT;
-                    productsTable.AddCell(cellProductItem);
+                    productsTable.AddCell(CreateCell(subTotal, pdfFont, alignment: TextAlignment.LEFT));
                 }
                 doc.Add(productsTable);
 
@@ -597,16 +530,8 @@ namespace Nop.Services.Common
                 if (vendorId == 0 && !String.IsNullOrEmpty(order.CheckoutAttributeDescription))
                 {
                     doc.Add(new Paragraph(" "));
-                    var attribTable = new PdfPTable(1);
-                    attribTable.RunDirection = GetDirection(lang);
-                    attribTable.WidthPercentage = 100f;
-
                     string attributes = HtmlHelper.ConvertHtmlToPlainText(order.CheckoutAttributeDescription, true, true);
-                    var cCheckoutAttributes = new PdfPCell(new Phrase(attributes, font));
-                    cCheckoutAttributes.Border = Rectangle.NO_BORDER;
-                    cCheckoutAttributes.HorizontalAlignment = Element.ALIGN_RIGHT;
-                    attribTable.AddCell(cCheckoutAttributes);
-                    doc.Add(attribTable);
+                    doc.Add(new Paragraph(attributes).SetFont(pdfFont).SetFontSize(10).SetTextAlignment(TextAlignment.RIGHT));
                 }
 
                 #endregion
@@ -616,65 +541,36 @@ namespace Nop.Services.Common
                 //vendors cannot see totals
                 if (vendorId == 0)
                 {
-                    //subtotal
-                    var totalsTable = new PdfPTable(1);
-                    totalsTable.RunDirection = GetDirection(lang);
-                    totalsTable.DefaultCell.Border = Rectangle.NO_BORDER;
-                    totalsTable.WidthPercentage = 100f;
+                    var totalsTable = new Table(1).UseAllAvailableWidth();
 
                     //order subtotal
                     if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax && !_taxSettings.ForceTaxExclusionFromOrderSubtotal)
                     {
-                        //including tax
-
                         var orderSubtotalInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderSubtotalInclTax, order.CurrencyRate);
                         string orderSubtotalInclTaxStr = _priceFormatter.FormatPrice(orderSubtotalInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
-
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Sub-Total", lang.Id), orderSubtotalInclTaxStr), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Sub-Total", lang.Id), orderSubtotalInclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
                     else
                     {
-                        //excluding tax
-
                         var orderSubtotalExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderSubtotalExclTax, order.CurrencyRate);
                         string orderSubtotalExclTaxStr = _priceFormatter.FormatPrice(orderSubtotalExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
-
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Sub-Total", lang.Id), orderSubtotalExclTaxStr), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Sub-Total", lang.Id), orderSubtotalExclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
 
                     //discount (applied to order subtotal)
                     if (order.OrderSubTotalDiscountExclTax > decimal.Zero)
                     {
-                        //order subtotal
                         if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax && !_taxSettings.ForceTaxExclusionFromOrderSubtotal)
                         {
-                            //including tax
-
                             var orderSubTotalDiscountInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderSubTotalDiscountInclTax, order.CurrencyRate);
                             string orderSubTotalDiscountInCustomerCurrencyStr = _priceFormatter.FormatPrice(-orderSubTotalDiscountInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderSubTotalDiscountInCustomerCurrencyStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderSubTotalDiscountInCustomerCurrencyStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                         else
                         {
-                            //excluding tax
-
                             var orderSubTotalDiscountExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderSubTotalDiscountExclTax, order.CurrencyRate);
                             string orderSubTotalDiscountInCustomerCurrencyStr = _priceFormatter.FormatPrice(-orderSubTotalDiscountExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderSubTotalDiscountInCustomerCurrencyStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderSubTotalDiscountInCustomerCurrencyStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                     }
 
@@ -683,25 +579,15 @@ namespace Nop.Services.Common
                     {
                         if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax)
                         {
-                            //including tax
                             var orderShippingInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderShippingInclTax, order.CurrencyRate);
                             string orderShippingInclTaxStr = _priceFormatter.FormatShippingPrice(orderShippingInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Shipping", lang.Id), orderShippingInclTaxStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Shipping", lang.Id), orderShippingInclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                         else
                         {
-                            //excluding tax
                             var orderShippingExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderShippingExclTax, order.CurrencyRate);
                             string orderShippingExclTaxStr = _priceFormatter.FormatShippingPrice(orderShippingExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Shipping", lang.Id), orderShippingExclTaxStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Shipping", lang.Id), orderShippingExclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                     }
 
@@ -710,25 +596,15 @@ namespace Nop.Services.Common
                     {
                         if (order.CustomerTaxDisplayType == TaxDisplayType.IncludingTax)
                         {
-                            //including tax
                             var paymentMethodAdditionalFeeInclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.PaymentMethodAdditionalFeeInclTax, order.CurrencyRate);
                             string paymentMethodAdditionalFeeInclTaxStr = _priceFormatter.FormatPaymentMethodAdditionalFee(paymentMethodAdditionalFeeInclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, true);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.PaymentMethodAdditionalFee", lang.Id), paymentMethodAdditionalFeeInclTaxStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.PaymentMethodAdditionalFee", lang.Id), paymentMethodAdditionalFeeInclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                         else
                         {
-                            //excluding tax
                             var paymentMethodAdditionalFeeExclTaxInCustomerCurrency = _currencyService.ConvertCurrency(order.PaymentMethodAdditionalFeeExclTax, order.CurrencyRate);
                             string paymentMethodAdditionalFeeExclTaxStr = _priceFormatter.FormatPaymentMethodAdditionalFee(paymentMethodAdditionalFeeExclTaxInCustomerCurrency, true, order.CustomerCurrencyCode, lang, false);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.PaymentMethodAdditionalFee", lang.Id), paymentMethodAdditionalFeeExclTaxStr), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.PaymentMethodAdditionalFee", lang.Id), paymentMethodAdditionalFeeExclTaxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                     }
 
@@ -761,10 +637,7 @@ namespace Nop.Services.Common
                     }
                     if (displayTax)
                     {
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Tax", lang.Id), taxStr), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Tax", lang.Id), taxStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
                     if (displayTaxRates)
                     {
@@ -772,11 +645,7 @@ namespace Nop.Services.Common
                         {
                             string taxRate = String.Format(_localizationService.GetResource("PDFInvoice.TaxRate", lang.Id), _priceFormatter.FormatTaxRate(item.Key));
                             string taxValue = _priceFormatter.FormatPrice(_currencyService.ConvertCurrency(item.Value, order.CurrencyRate), true, order.CustomerCurrencyCode, false, lang);
-
-                            var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", taxRate, taxValue), font));
-                            p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                            p.Border = Rectangle.NO_BORDER;
-                            totalsTable.AddCell(p);
+                            totalsTable.AddCell(CreateCell(String.Format("{0} {1}", taxRate, taxValue), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                         }
                     }
 
@@ -785,11 +654,7 @@ namespace Nop.Services.Common
                     {
                         var orderDiscountInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderDiscount, order.CurrencyRate);
                         string orderDiscountInCustomerCurrencyStr = _priceFormatter.FormatPrice(-orderDiscountInCustomerCurrency, true, order.CustomerCurrencyCode, false, lang);
-
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderDiscountInCustomerCurrencyStr), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.Discount", lang.Id), orderDiscountInCustomerCurrencyStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
 
                     //gift cards
@@ -797,11 +662,7 @@ namespace Nop.Services.Common
                     {
                         string gcTitle = string.Format(_localizationService.GetResource("PDFInvoice.GiftCardInfo", lang.Id), gcuh.GiftCard.GiftCardCouponCode);
                         string gcAmountStr = _priceFormatter.FormatPrice(-(_currencyService.ConvertCurrency(gcuh.UsedValue, order.CurrencyRate)), true, order.CustomerCurrencyCode, false, lang);
-
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", gcTitle, gcAmountStr), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", gcTitle, gcAmountStr), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
 
                     //reward points
@@ -809,22 +670,13 @@ namespace Nop.Services.Common
                     {
                         string rpTitle = string.Format(_localizationService.GetResource("PDFInvoice.RewardPoints", lang.Id), -order.RedeemedRewardPointsEntry.Points);
                         string rpAmount = _priceFormatter.FormatPrice(-(_currencyService.ConvertCurrency(order.RedeemedRewardPointsEntry.UsedAmount, order.CurrencyRate)), true, order.CustomerCurrencyCode, false, lang);
-
-                        var p = new PdfPCell(new Paragraph(String.Format("{0} {1}", rpTitle, rpAmount), font));
-                        p.HorizontalAlignment = Element.ALIGN_RIGHT;
-                        p.Border = Rectangle.NO_BORDER;
-                        totalsTable.AddCell(p);
+                        totalsTable.AddCell(CreateCell(String.Format("{0} {1}", rpTitle, rpAmount), pdfFont, alignment: TextAlignment.RIGHT, noBorder: true));
                     }
 
                     //order total
                     var orderTotalInCustomerCurrency = _currencyService.ConvertCurrency(order.OrderTotal, order.CurrencyRate);
                     string orderTotalStr = _priceFormatter.FormatPrice(orderTotalInCustomerCurrency, true, order.CustomerCurrencyCode, false, lang);
-
-
-                    var pTotal = new PdfPCell(new Paragraph(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.OrderTotal", lang.Id), orderTotalStr), titleFont));
-                    pTotal.HorizontalAlignment = Element.ALIGN_RIGHT;
-                    pTotal.Border = Rectangle.NO_BORDER;
-                    totalsTable.AddCell(pTotal);
+                    totalsTable.AddCell(CreateCell(String.Format("{0} {1}", _localizationService.GetResource("PDFInvoice.OrderTotal", lang.Id), orderTotalStr), pdfFont, bold: true, alignment: TextAlignment.RIGHT, noBorder: true));
 
                     doc.Add(totalsTable);
                 }
@@ -840,52 +692,22 @@ namespace Nop.Services.Common
                         .OrderByDescending(on => on.CreatedOnUtc)
                         .ToList();
                     if (orderNotes.Any())
-                    { 
-                        var notesHeader = new PdfPTable(1);
-                        notesHeader.RunDirection = GetDirection(lang);
-                        notesHeader.WidthPercentage = 100f;
-                        var cellOrderNote = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.OrderNotes", lang.Id), titleFont));
-                        cellOrderNote.Border = Rectangle.NO_BORDER;
-                        notesHeader.AddCell(cellOrderNote);
-                        doc.Add(notesHeader);
+                    {
+                        doc.Add(new Paragraph(_localizationService.GetResource("PDFInvoice.OrderNotes", lang.Id)).SetFont(pdfFont).SetBold().SetFontSize(12));
                         doc.Add(new Paragraph(" "));
 
-                        var notesTable = new PdfPTable(2);
-                        notesTable.RunDirection = GetDirection(lang);
-                        if (lang.Rtl)
-                        {
-                            notesTable.SetWidths(new[] {70, 30});
-                        }
-                        else
-                        {
-                            notesTable.SetWidths(new[] {30, 70});
-                        }
-                        notesTable.WidthPercentage = 100f;
+                        var notesTable = new Table(2).UseAllAvailableWidth();
 
                         //created on
-                        cellOrderNote = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.OrderNotes.CreatedOn", lang.Id), font));
-                        cellOrderNote.BackgroundColor = BaseColor.LIGHT_GRAY;
-                        cellOrderNote.HorizontalAlignment = Element.ALIGN_CENTER;
-                        notesTable.AddCell(cellOrderNote);
+                        notesTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.OrderNotes.CreatedOn", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                         //note
-                        cellOrderNote = new PdfPCell(new Phrase(_localizationService.GetResource("PDFInvoice.OrderNotes.Note", lang.Id), font));
-                        cellOrderNote.BackgroundColor = BaseColor.LIGHT_GRAY;
-                        cellOrderNote.HorizontalAlignment = Element.ALIGN_CENTER;
-                        notesTable.AddCell(cellOrderNote);
+                        notesTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFInvoice.OrderNotes.Note", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                         foreach (var orderNote in orderNotes)
                         {
-                            cellOrderNote = new PdfPCell(new Phrase(_dateTimeHelper.ConvertToUserTime(orderNote.CreatedOnUtc, DateTimeKind.Utc).ToString(), font));
-                            cellOrderNote.HorizontalAlignment = Element.ALIGN_LEFT;
-                            notesTable.AddCell(cellOrderNote);
-
-                            cellOrderNote = new PdfPCell(new Phrase(HtmlHelper.ConvertHtmlToPlainText(orderNote.FormatOrderNoteText(), true, true), font));
-                            cellOrderNote.HorizontalAlignment = Element.ALIGN_LEFT;
-                            notesTable.AddCell(cellOrderNote);
-
-                            //should we display a link to downloadable files here?
-                            //I think, no. Onyway, PDFs are printable documents and links (files) are useful here
+                            notesTable.AddCell(CreateCell(_dateTimeHelper.ConvertToUserTime(orderNote.CreatedOnUtc, DateTimeKind.Utc).ToString(), pdfFont, alignment: TextAlignment.LEFT));
+                            notesTable.AddCell(CreateCell(HtmlHelper.ConvertHtmlToPlainText(orderNote.FormatOrderNoteText(), true, true), pdfFont, alignment: TextAlignment.LEFT));
                         }
                         doc.Add(notesTable);
                     }
@@ -909,63 +731,26 @@ namespace Nop.Services.Common
                         .ToList();
                     if (column1Lines.Any() || column2Lines.Any())
                     {
-                        var totalLines = Math.Max(column1Lines.Count, column2Lines.Count);
-                        const float margin = 43;
-
-                        //if you have really a lot of lines in the footer, then replace 9 with 10 or 11
-                        int footerHeight = totalLines * 9;
-                        var directContent = pdfWriter.DirectContent;
-                        directContent.MoveTo(pageSize.GetLeft(margin), pageSize.GetBottom(margin) + footerHeight);
-                        directContent.LineTo(pageSize.GetRight(margin), pageSize.GetBottom(margin) + footerHeight);
-                        directContent.Stroke();
-
-
-                        var footerTable = new PdfPTable(2);
-                        footerTable.WidthPercentage = 100f;
-                        footerTable.SetTotalWidth(new float[] { 250, 250 });
-                        footerTable.RunDirection = GetDirection(lang);
+                        doc.Add(new Paragraph(" "));
+                        var footerTable = new Table(2).UseAllAvailableWidth();
 
                         //column 1
-                        if (column1Lines.Any())
+                        var col1Paragraph = new Paragraph().SetFont(pdfFont).SetFontSize(8);
+                        foreach (var footerLine in column1Lines)
                         {
-                            var column1 = new PdfPCell(new Phrase());
-                            column1.Border = Rectangle.NO_BORDER;
-                            column1.HorizontalAlignment = Element.ALIGN_LEFT;
-                            foreach (var footerLine in column1Lines)
-                            {
-                                column1.Phrase.Add(new Phrase(footerLine, font));
-                                column1.Phrase.Add(new Phrase(Environment.NewLine));
-                            }
-                            footerTable.AddCell(column1);
+                            col1Paragraph.Add(footerLine + "\n");
                         }
-                        else
-                        {
-                            var column = new PdfPCell(new Phrase(" "));
-                            column.Border = Rectangle.NO_BORDER;
-                            footerTable.AddCell(column);
-                        }
+                        footerTable.AddCell(new Cell().Add(col1Paragraph).SetBorder(iText.Layout.Borders.Border.NO_BORDER));
 
                         //column 2
-                        if (column2Lines.Any())
+                        var col2Paragraph = new Paragraph().SetFont(pdfFont).SetFontSize(8);
+                        foreach (var footerLine in column2Lines)
                         {
-                            var column2 = new PdfPCell(new Phrase());
-                            column2.Border = Rectangle.NO_BORDER;
-                            column2.HorizontalAlignment = Element.ALIGN_LEFT;
-                            foreach (var footerLine in column2Lines)
-                            {
-                                column2.Phrase.Add(new Phrase(footerLine, font));
-                                column2.Phrase.Add(new Phrase(Environment.NewLine));
-                            }
-                            footerTable.AddCell(column2);
+                            col2Paragraph.Add(footerLine + "\n");
                         }
-                        else
-                        {
-                            var column = new PdfPCell(new Phrase(" "));
-                            column.Border = Rectangle.NO_BORDER;
-                            footerTable.AddCell(column);
-                        }
+                        footerTable.AddCell(new Cell().Add(col2Paragraph).SetBorder(iText.Layout.Borders.Border.NO_BORDER));
 
-                        footerTable.WriteSelectedRows(0, totalLines, pageSize.GetLeft(margin), pageSize.GetBottom(margin) + footerHeight, directContent);
+                        doc.Add(footerTable);
                     }
                 }
 
@@ -974,7 +759,7 @@ namespace Nop.Services.Common
                 ordNum++;
                 if (ordNum < ordCount)
                 {
-                    doc.NewPage();
+                    doc.Add(new AreaBreak(AreaBreakType.NEXT_PAGE));
                 }
             }
             doc.Close();
@@ -1001,18 +786,14 @@ namespace Nop.Services.Common
                 pageSize = PageSize.LETTER;
             }
 
-            var doc = new Document(pageSize);
-            PdfWriter.GetInstance(doc, stream);
-            doc.Open();
+            var pdfWriter = new PdfWriter(stream);
+            var pdfDoc = new PdfDocument(pdfWriter);
+            pdfDoc.SetDefaultPageSize(pageSize);
+            var doc = new Document(pdfDoc);
 
             //fonts
-            var titleFont = GetFont();
-            titleFont.SetStyle(Font.BOLD);
-            titleFont.Color = BaseColor.BLACK;
-            var font = GetFont();
-            var attributesFont = GetFont();
-            attributesFont.SetStyle(Font.ITALIC);
-            
+            var pdfFont = GetFont();
+
             int shipmentCount = shipments.Count;
             int shipmentNum = 0;
 
@@ -1024,14 +805,12 @@ namespace Nop.Services.Common
                 if (lang == null || !lang.Published)
                     lang = _workContext.WorkingLanguage;
 
-                var addressTable = new PdfPTable(1);
-                if (lang.Rtl)
-                    addressTable.RunDirection = PdfWriter.RUN_DIRECTION_RTL;
-                addressTable.DefaultCell.Border = Rectangle.NO_BORDER;
-                addressTable.WidthPercentage = 100f;
+                var addressParagraph = new Paragraph().SetFont(pdfFont).SetFontSize(10);
 
-                addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Shipment", lang.Id), shipment.Id), titleFont));
-                addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Order", lang.Id), order.CustomOrderNumber), titleFont));
+                addressParagraph.Add(new Text(String.Format(_localizationService.GetResource("PDFPackagingSlip.Shipment", lang.Id), shipment.Id)).SetBold().SetFontSize(12));
+                addressParagraph.Add("\n");
+                addressParagraph.Add(new Text(String.Format(_localizationService.GetResource("PDFPackagingSlip.Order", lang.Id), order.CustomOrderNumber)).SetBold().SetFontSize(12));
+                addressParagraph.Add("\n");
 
                 if (!order.PickUpInStore)
                 {
@@ -1039,95 +818,66 @@ namespace Nop.Services.Common
                         throw new NopException(string.Format("Shipping is required, but address is not available. Order ID = {0}", order.Id));
 
                     if (_addressSettings.CompanyEnabled && !String.IsNullOrEmpty(order.ShippingAddress.Company))
-                        addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Company", lang.Id),
-                                    order.ShippingAddress.Company), font));
+                        addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.Company", lang.Id), order.ShippingAddress.Company) + "\n");
 
-                    addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Name", lang.Id),
-                                order.ShippingAddress.FirstName + " " + order.ShippingAddress.LastName), font));
+                    addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.Name", lang.Id), order.ShippingAddress.FirstName + " " + order.ShippingAddress.LastName) + "\n");
                     if (_addressSettings.PhoneEnabled)
-                        addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Phone", lang.Id),
-                                    order.ShippingAddress.PhoneNumber), font));
+                        addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.Phone", lang.Id), order.ShippingAddress.PhoneNumber) + "\n");
                     if (_addressSettings.StreetAddressEnabled)
-                        addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Address", lang.Id),
-                                    order.ShippingAddress.Address1), font));
+                        addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.Address", lang.Id), order.ShippingAddress.Address1) + "\n");
 
                     if (_addressSettings.StreetAddress2Enabled && !String.IsNullOrEmpty(order.ShippingAddress.Address2))
-                        addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.Address2", lang.Id),
-                                    order.ShippingAddress.Address2), font));
+                        addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.Address2", lang.Id), order.ShippingAddress.Address2) + "\n");
 
                     if (_addressSettings.CityEnabled || _addressSettings.StateProvinceEnabled || _addressSettings.ZipPostalCodeEnabled)
-                        addressTable.AddCell(new Paragraph(String.Format("{0}, {1} {2}", order.ShippingAddress.City, order.ShippingAddress.StateProvince != null
+                        addressParagraph.Add(String.Format("{0}, {1} {2}", order.ShippingAddress.City, order.ShippingAddress.StateProvince != null
                                         ? order.ShippingAddress.StateProvince.GetLocalized(x => x.Name, lang.Id)
-                                        : "", order.ShippingAddress.ZipPostalCode), font));
+                                        : "", order.ShippingAddress.ZipPostalCode) + "\n");
 
                     if (_addressSettings.CountryEnabled && order.ShippingAddress.Country != null)
-                        addressTable.AddCell(new Paragraph(order.ShippingAddress.Country.GetLocalized(x => x.Name, lang.Id), font));
+                        addressParagraph.Add(order.ShippingAddress.Country.GetLocalized(x => x.Name, lang.Id) + "\n");
 
                     //custom attributes
                     var customShippingAddressAttributes = _addressAttributeFormatter.FormatAttributes(order.ShippingAddress.CustomAttributes);
                     if (!String.IsNullOrEmpty(customShippingAddressAttributes))
                     {
-                        addressTable.AddCell(new Paragraph(HtmlHelper.ConvertHtmlToPlainText(customShippingAddressAttributes, true, true), font));
+                        addressParagraph.Add(HtmlHelper.ConvertHtmlToPlainText(customShippingAddressAttributes, true, true) + "\n");
                     }
                 }
-                else
-                    if (order.PickupAddress != null)
-                    {
-                        addressTable.AddCell(new Paragraph(_localizationService.GetResource("PDFInvoice.Pickup", lang.Id), titleFont));
-                        if (!string.IsNullOrEmpty(order.PickupAddress.Address1))
-                            addressTable.AddCell(new Paragraph(string.Format("   {0}", string.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.PickupAddress.Address1)), font));
-                        if (!string.IsNullOrEmpty(order.PickupAddress.City))
-                            addressTable.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.City), font));
-                        if (order.PickupAddress.Country != null)
-                            addressTable.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.Country.GetLocalized(x => x.Name, lang.Id)), font));
-                        if (!string.IsNullOrEmpty(order.PickupAddress.ZipPostalCode))
-                            addressTable.AddCell(new Paragraph(string.Format("   {0}", order.PickupAddress.ZipPostalCode), font));
-                        addressTable.AddCell(new Paragraph(" "));
-                    }
+                else if (order.PickupAddress != null)
+                {
+                    addressParagraph.Add(new Text(_localizationService.GetResource("PDFInvoice.Pickup", lang.Id)).SetBold());
+                    addressParagraph.Add("\n");
+                    if (!string.IsNullOrEmpty(order.PickupAddress.Address1))
+                        addressParagraph.Add(string.Format("   {0}", string.Format(_localizationService.GetResource("PDFInvoice.Address", lang.Id), order.PickupAddress.Address1)) + "\n");
+                    if (!string.IsNullOrEmpty(order.PickupAddress.City))
+                        addressParagraph.Add(string.Format("   {0}", order.PickupAddress.City) + "\n");
+                    if (order.PickupAddress.Country != null)
+                        addressParagraph.Add(string.Format("   {0}", order.PickupAddress.Country.GetLocalized(x => x.Name, lang.Id)) + "\n");
+                    if (!string.IsNullOrEmpty(order.PickupAddress.ZipPostalCode))
+                        addressParagraph.Add(string.Format("   {0}", order.PickupAddress.ZipPostalCode) + "\n");
+                    addressParagraph.Add("\n");
+                }
                 
-                addressTable.AddCell(new Paragraph(" "));
+                addressParagraph.Add("\n");
+                addressParagraph.Add(String.Format(_localizationService.GetResource("PDFPackagingSlip.ShippingMethod", lang.Id), order.ShippingMethod) + "\n");
+                
+                doc.Add(addressParagraph);
+                doc.Add(new Paragraph(" "));
 
-                addressTable.AddCell(new Paragraph(String.Format(_localizationService.GetResource("PDFPackagingSlip.ShippingMethod", lang.Id), order.ShippingMethod), font));
-                addressTable.AddCell(new Paragraph(" "));
-                doc.Add(addressTable);
-
-                var productsTable = new PdfPTable(3);
-                productsTable.WidthPercentage = 100f;
-                if (lang.Rtl)
-                {
-                    productsTable.RunDirection = PdfWriter.RUN_DIRECTION_RTL;
-                    productsTable.SetWidths(new[] {20, 20, 60});
-                }
-                else
-                {
-                    productsTable.SetWidths(new[] {60, 20, 20});
-                }
+                var productsTable = new Table(3).UseAllAvailableWidth();
 
                 //product name
-                var cell = new PdfPCell(new Phrase(_localizationService.GetResource("PDFPackagingSlip.ProductName", lang.Id),font));
-                cell.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cell.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cell);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFPackagingSlip.ProductName", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 //SKU
-                cell = new PdfPCell(new Phrase(_localizationService.GetResource("PDFPackagingSlip.SKU", lang.Id), font));
-                cell.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cell.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cell);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFPackagingSlip.SKU", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 //qty
-                cell = new PdfPCell(new Phrase(_localizationService.GetResource("PDFPackagingSlip.QTY", lang.Id), font));
-                cell.BackgroundColor = BaseColor.LIGHT_GRAY;
-                cell.HorizontalAlignment = Element.ALIGN_CENTER;
-                productsTable.AddCell(cell);
+                productsTable.AddHeaderCell(CreateCell(_localizationService.GetResource("PDFPackagingSlip.QTY", lang.Id), pdfFont, backgroundColor: ColorConstants.LIGHT_GRAY, alignment: TextAlignment.CENTER));
 
                 foreach (var si in shipment.ShipmentItems)
                 {
-                    var productAttribTable = new PdfPTable(1);
-                    if (lang.Rtl)
-                        productAttribTable.RunDirection = PdfWriter.RUN_DIRECTION_RTL;
-                    productAttribTable.DefaultCell.Border = Rectangle.NO_BORDER;
-
                     //product name
                     var orderItem = _orderService.GetOrderItemById(si.OrderItemId);
                     if (orderItem == null)
@@ -1135,12 +885,13 @@ namespace Nop.Services.Common
 
                     var p = orderItem.Product;
                     string name = p.GetLocalized(x => x.Name, lang.Id);
-                    productAttribTable.AddCell(new Paragraph(name, font));
+                    
+                    var productCell = new Cell();
+                    productCell.Add(new Paragraph(name).SetFont(pdfFont).SetFontSize(10));
                     //attributes
                     if (!String.IsNullOrEmpty(orderItem.AttributeDescription))
                     {
-                        var attributesParagraph = new Paragraph(HtmlHelper.ConvertHtmlToPlainText(orderItem.AttributeDescription, true, true), attributesFont);
-                        productAttribTable.AddCell(attributesParagraph);
+                        productCell.Add(new Paragraph(HtmlHelper.ConvertHtmlToPlainText(orderItem.AttributeDescription, true, true)).SetFont(pdfFont).SetFontSize(9).SetItalic());
                     }
                     //rental info
                     if (orderItem.Product.IsRental)
@@ -1149,32 +900,25 @@ namespace Nop.Services.Common
                         var rentalEndDate = orderItem.RentalEndDateUtc.HasValue ? orderItem.Product.FormatRentalDate(orderItem.RentalEndDateUtc.Value) : "";
                         var rentalInfo = string.Format(_localizationService.GetResource("Order.Rental.FormattedDate"),
                             rentalStartDate, rentalEndDate);
-
-                        var rentalInfoParagraph = new Paragraph(rentalInfo, attributesFont);
-                        productAttribTable.AddCell(rentalInfoParagraph);
+                        productCell.Add(new Paragraph(rentalInfo).SetFont(pdfFont).SetFontSize(9).SetItalic());
                     }
-                    productsTable.AddCell(productAttribTable);
+                    productsTable.AddCell(productCell);
 
                     //SKU
                     var sku = p.FormatSku(orderItem.AttributesXml, _productAttributeParser);
-                    cell = new PdfPCell(new Phrase(sku ?? String.Empty, font));
-                    cell.HorizontalAlignment = Element.ALIGN_CENTER;
-                    productsTable.AddCell(cell);
+                    productsTable.AddCell(CreateCell(sku ?? String.Empty, pdfFont, alignment: TextAlignment.CENTER));
 
                     //qty
-                    cell = new PdfPCell(new Phrase(si.Quantity.ToString(), font));
-                    cell.HorizontalAlignment = Element.ALIGN_CENTER;
-                    productsTable.AddCell(cell);
+                    productsTable.AddCell(CreateCell(si.Quantity.ToString(), pdfFont, alignment: TextAlignment.CENTER));
                 }
                 doc.Add(productsTable);
 
                 shipmentNum++;
                 if (shipmentNum < shipmentCount)
                 {
-                    doc.NewPage();
+                    doc.Add(new AreaBreak(AreaBreakType.NEXT_PAGE));
                 }
             }
-
 
             doc.Close();
         }
@@ -1201,15 +945,13 @@ namespace Nop.Services.Common
                 pageSize = PageSize.LETTER;
             }
 
-            var doc = new Document(pageSize);
-            PdfWriter.GetInstance(doc, stream);
-            doc.Open();
+            var pdfWriter = new PdfWriter(stream);
+            var pdfDoc = new PdfDocument(pdfWriter);
+            pdfDoc.SetDefaultPageSize(pageSize);
+            var doc = new Document(pdfDoc);
 
             //fonts
-            var titleFont = GetFont();
-            titleFont.SetStyle(Font.BOLD);
-            titleFont.Color = BaseColor.BLACK;
-            var font = GetFont();
+            var pdfFont = GetFont();
 
             int productNumber = 1;
             int prodCount = products.Count;
@@ -1219,46 +961,32 @@ namespace Nop.Services.Common
                 string productName = product.GetLocalized(x => x.Name, lang.Id);
                 string productDescription = product.GetLocalized(x => x.FullDescription, lang.Id);
 
-                var productTable = new PdfPTable(1);
-                productTable.WidthPercentage = 100f;
-                productTable.DefaultCell.Border = Rectangle.NO_BORDER;
-                if (lang.Rtl)
-                {
-                    productTable.RunDirection = PdfWriter.RUN_DIRECTION_RTL;
-                }
-
-                productTable.AddCell(new Paragraph(String.Format("{0}. {1}", productNumber, productName), titleFont));
-                productTable.AddCell(new Paragraph(" "));
-                productTable.AddCell(new Paragraph(HtmlHelper.StripTags(HtmlHelper.ConvertHtmlToPlainText(productDescription, decode: true)), font));
-                productTable.AddCell(new Paragraph(" "));
+                doc.Add(new Paragraph(String.Format("{0}. {1}", productNumber, productName)).SetFont(pdfFont).SetBold().SetFontSize(12));
+                doc.Add(new Paragraph(" "));
+                doc.Add(new Paragraph(HtmlHelper.StripTags(HtmlHelper.ConvertHtmlToPlainText(productDescription, decode: true))).SetFont(pdfFont).SetFontSize(10));
+                doc.Add(new Paragraph(" "));
 
                 if (product.ProductType == ProductType.SimpleProduct)
                 {
                     //simple product
-                    //render its properties such as price, weight, etc
                     var priceStr = string.Format("{0} {1}", product.Price.ToString("0.00"), _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId).CurrencyCode);
                     if (product.IsRental)
                         priceStr = _priceFormatter.FormatRentalProductPeriod(product, priceStr);
-                    productTable.AddCell(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.Price", lang.Id), priceStr), font));
-                    productTable.AddCell(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.SKU", lang.Id), product.Sku), font));
+                    doc.Add(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.Price", lang.Id), priceStr)).SetFont(pdfFont).SetFontSize(10));
+                    doc.Add(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.SKU", lang.Id), product.Sku)).SetFont(pdfFont).SetFontSize(10));
 
                     if (product.IsShipEnabled && product.Weight > Decimal.Zero)
-                        productTable.AddCell(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Weight", lang.Id), product.Weight.ToString("0.00"), _measureService.GetMeasureWeightById(_measureSettings.BaseWeightId).Name), font));
+                        doc.Add(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Weight", lang.Id), product.Weight.ToString("0.00"), _measureService.GetMeasureWeightById(_measureSettings.BaseWeightId).Name)).SetFont(pdfFont).SetFontSize(10));
 
                     if (product.ManageInventoryMethod == ManageInventoryMethod.ManageStock)
-                        productTable.AddCell(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.StockQuantity", lang.Id), product.GetTotalStockQuantity()), font));
+                        doc.Add(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.StockQuantity", lang.Id), product.GetTotalStockQuantity())).SetFont(pdfFont).SetFontSize(10));
 
-                    productTable.AddCell(new Paragraph(" "));
+                    doc.Add(new Paragraph(" "));
                 }
                 var pictures = _pictureService.GetPicturesByProductId(product.Id);
                 if (pictures.Any())
                 {
-                    var table = new PdfPTable(2);
-                    table.WidthPercentage = 100f;
-                    if (lang.Rtl)
-                    {
-                        table.RunDirection = PdfWriter.RUN_DIRECTION_RTL;
-                    }
+                    var imageTable = new Table(2).UseAllAvailableWidth();
 
                     foreach (var pic in pictures)
                     {
@@ -1266,22 +994,21 @@ namespace Nop.Services.Common
                         if (picBinary != null && picBinary.Length > 0)
                         {
                             var pictureLocalPath = _pictureService.GetThumbLocalPath(pic, 200, false);
-                            var cell = new PdfPCell(Image.GetInstance(pictureLocalPath));
-                            cell.HorizontalAlignment = Element.ALIGN_LEFT;
-                            cell.Border = Rectangle.NO_BORDER;
-                            table.AddCell(cell);
+                            var imageData = ImageDataFactory.Create(pictureLocalPath);
+                            var image = new iText.Layout.Element.Image(imageData).ScaleToFit(200, 200);
+                            var imageCell = new Cell().Add(image).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+                            imageTable.AddCell(imageCell);
                         }
                     }
 
                     if (pictures.Count % 2 > 0)
                     {
-                        var cell = new PdfPCell(new Phrase(" "));
-                        cell.Border = Rectangle.NO_BORDER;
-                        table.AddCell(cell);
+                        var emptyCell = new Cell().Add(new Paragraph(" ")).SetBorder(iText.Layout.Borders.Border.NO_BORDER);
+                        imageTable.AddCell(emptyCell);
                     }
 
-                    productTable.AddCell(table);
-                    productTable.AddCell(new Paragraph(" "));
+                    doc.Add(imageTable);
+                    doc.Add(new Paragraph(" "));
                 }
 
 
@@ -1291,51 +1018,29 @@ namespace Nop.Services.Common
                     int pvNum = 1;
                     foreach (var associatedProduct in _productService.GetAssociatedProducts(product.Id, showHidden: true))
                     {
-                        productTable.AddCell(new Paragraph(String.Format("{0}-{1}. {2}", productNumber, pvNum, associatedProduct.GetLocalized(x => x.Name, lang.Id)), font));
-                        productTable.AddCell(new Paragraph(" "));
+                        doc.Add(new Paragraph(String.Format("{0}-{1}. {2}", productNumber, pvNum, associatedProduct.GetLocalized(x => x.Name, lang.Id))).SetFont(pdfFont).SetFontSize(10));
+                        doc.Add(new Paragraph(" "));
 
-                        //uncomment to render associated product description
-                        //string apDescription = associatedProduct.GetLocalized(x => x.ShortDescription, lang.Id);
-                        //if (!String.IsNullOrEmpty(apDescription))
-                        //{
-                        //    productTable.AddCell(new Paragraph(HtmlHelper.StripTags(HtmlHelper.ConvertHtmlToPlainText(apDescription)), font));
-                        //    productTable.AddCell(new Paragraph(" "));
-                        //}
-
-                        //uncomment to render associated product picture
-                        //var apPicture = _pictureService.GetPicturesByProductId(associatedProduct.Id).FirstOrDefault();
-                        //if (apPicture != null)
-                        //{
-                        //    var picBinary = _pictureService.LoadPictureBinary(apPicture);
-                        //    if (picBinary != null && picBinary.Length > 0)
-                        //    {
-                        //        var pictureLocalPath = _pictureService.GetThumbLocalPath(apPicture, 200, false);
-                        //        productTable.AddCell(Image.GetInstance(pictureLocalPath));
-                        //    }
-                        //}
-
-                        productTable.AddCell(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Price", lang.Id), associatedProduct.Price.ToString("0.00"), _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId).CurrencyCode), font));
-                        productTable.AddCell(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.SKU", lang.Id), associatedProduct.Sku), font));
+                        doc.Add(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Price", lang.Id), associatedProduct.Price.ToString("0.00"), _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId).CurrencyCode)).SetFont(pdfFont).SetFontSize(10));
+                        doc.Add(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.SKU", lang.Id), associatedProduct.Sku)).SetFont(pdfFont).SetFontSize(10));
 
                         if (associatedProduct.IsShipEnabled && associatedProduct.Weight > Decimal.Zero)
-                            productTable.AddCell(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Weight", lang.Id), associatedProduct.Weight.ToString("0.00"), _measureService.GetMeasureWeightById(_measureSettings.BaseWeightId).Name), font));
+                            doc.Add(new Paragraph(String.Format("{0}: {1} {2}", _localizationService.GetResource("PDFProductCatalog.Weight", lang.Id), associatedProduct.Weight.ToString("0.00"), _measureService.GetMeasureWeightById(_measureSettings.BaseWeightId).Name)).SetFont(pdfFont).SetFontSize(10));
 
                         if (associatedProduct.ManageInventoryMethod == ManageInventoryMethod.ManageStock)
-                            productTable.AddCell(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.StockQuantity", lang.Id), associatedProduct.GetTotalStockQuantity()), font));
+                            doc.Add(new Paragraph(String.Format("{0}: {1}", _localizationService.GetResource("PDFProductCatalog.StockQuantity", lang.Id), associatedProduct.GetTotalStockQuantity())).SetFont(pdfFont).SetFontSize(10));
 
-                        productTable.AddCell(new Paragraph(" "));
+                        doc.Add(new Paragraph(" "));
 
                         pvNum++;
                     }
                 }
 
-                doc.Add(productTable);
-
                 productNumber++;
 
                 if (productNumber <= prodCount)
                 {
-                    doc.NewPage();
+                    doc.Add(new AreaBreak(AreaBreakType.NEXT_PAGE));
                 }
             }
 

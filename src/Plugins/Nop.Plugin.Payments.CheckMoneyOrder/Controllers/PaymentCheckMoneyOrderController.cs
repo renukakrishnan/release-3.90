@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Web.Mvc;
+using System.Collections.Generic;
 using Nop.Core;
 using Nop.Plugin.Payments.CheckMoneyOrder.Models;
 using Nop.Services.Configuration;
@@ -7,6 +6,9 @@ using Nop.Services.Localization;
 using Nop.Services.Payments;
 using Nop.Services.Stores;
 using Nop.Web.Framework.Controllers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+
 
 namespace Nop.Plugin.Payments.CheckMoneyOrder.Controllers
 {
@@ -35,7 +37,6 @@ namespace Nop.Plugin.Payments.CheckMoneyOrder.Controllers
         }
         
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             //load settings for a chosen store scope
@@ -67,7 +68,6 @@ namespace Nop.Plugin.Payments.CheckMoneyOrder.Controllers
 
         [HttpPost]
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure(ConfigurationModel model)
         {
             if (!ModelState.IsValid)
@@ -107,7 +107,6 @@ namespace Nop.Plugin.Payments.CheckMoneyOrder.Controllers
             return Configure();
         }
 
-        [ChildActionOnly]
         public ActionResult PaymentInfo()
         {
             var checkMoneyOrderPaymentSettings = _settingService.LoadSetting<CheckMoneyOrderPaymentSettings>(_storeContext.CurrentStore.Id);
@@ -121,14 +120,14 @@ namespace Nop.Plugin.Payments.CheckMoneyOrder.Controllers
         }
 
         [NonAction]
-        public override IList<string> ValidatePaymentForm(FormCollection form)
+        public override IList<string> ValidatePaymentForm(IFormCollection form)
         {
             var warnings = new List<string>();
             return warnings;
         }
 
         [NonAction]
-        public override ProcessPaymentRequest GetPaymentInfo(FormCollection form)
+        public override ProcessPaymentRequest GetPaymentInfo(IFormCollection form)
         {
             var paymentInfo = new ProcessPaymentRequest();
             return paymentInfo;

@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using System.Linq;
-using System.Web;
 using Nop.Core;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Directory;
@@ -17,6 +16,9 @@ using Nop.Services.Localization;
 using Nop.Services.Stores;
 using Nop.Services.Vendors;
 using Nop.Web.Framework.Localization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
+
 
 namespace Nop.Web.Framework
 {
@@ -33,7 +35,7 @@ namespace Nop.Web.Framework
 
         #region Fields
 
-        private readonly HttpContextBase _httpContext;
+        private readonly HttpContext _httpContext;
         private readonly ICustomerService _customerService;
         private readonly IVendorService _vendorService;
         private readonly IStoreContext _storeContext;
@@ -58,7 +60,7 @@ namespace Nop.Web.Framework
 
         #region Ctor
 
-        public WebWorkContext(HttpContextBase httpContext,
+        public WebWorkContext(HttpContext httpContext,
             ICustomerService customerService,
             IVendorService vendorService,
             IStoreContext storeContext,
@@ -91,33 +93,38 @@ namespace Nop.Web.Framework
 
         #region Utilities
 
-        protected virtual HttpCookie GetCustomerCookie()
+        protected virtual string GetCustomerCookieValue()
         {
             if (_httpContext == null || _httpContext.Request == null)
                 return null;
 
-            return _httpContext.Request.Cookies[CustomerCookieName];
+            if (_httpContext.Request.Cookies.TryGetValue(CustomerCookieName, out string cookieValue))
+                return cookieValue;
+
+            return null;
         }
 
         protected virtual void SetCustomerCookie(Guid customerGuid)
         {
             if (_httpContext != null && _httpContext.Response != null)
             {
-                var cookie = new HttpCookie(CustomerCookieName);
-                cookie.HttpOnly = true;
-                cookie.Value = customerGuid.ToString();
+                var options = new CookieOptions
+                {
+                    HttpOnly = true
+                };
+
                 if (customerGuid == Guid.Empty)
                 {
-                    cookie.Expires = DateTime.Now.AddMonths(-1);
+                    options.Expires = DateTime.Now.AddMonths(-1);
                 }
                 else
                 {
-                    int cookieExpires = 24*365; //TODO make configurable
-                    cookie.Expires = DateTime.Now.AddHours(cookieExpires);
+                    int cookieExpires = 24 * 365; //TODO make configurable
+                    options.Expires = DateTime.Now.AddHours(cookieExpires);
                 }
 
-                _httpContext.Response.Cookies.Remove(CustomerCookieName);
-                _httpContext.Response.Cookies.Add(cookie);
+                _httpContext.Response.Cookies.Delete(CustomerCookieName);
+                _httpContext.Response.Cookies.Append(CustomerCookieName, customerGuid.ToString(), options);
             }
         }
 
@@ -126,8 +133,8 @@ namespace Nop.Web.Framework
             if (_httpContext == null || _httpContext.Request == null)
                 return null;
 
-            string virtualPath = _httpContext.Request.AppRelativeCurrentExecutionFilePath;
-            string applicationPath = _httpContext.Request.ApplicationPath;
+            string virtualPath = _httpContext.Request.Path.Value ?? string.Empty;
+            string applicationPath = _httpContext.Request.PathBase.Value ?? string.Empty;
             if (!virtualPath.IsLocalizedUrl(applicationPath, false))
                 return null;
 
@@ -150,16 +157,26 @@ namespace Nop.Web.Framework
         {
             if (_httpContext == null ||
                 _httpContext.Request == null ||
-                _httpContext.Request.UserLanguages == null)
+                !_httpContext.Request.Headers.ContainsKey(HeaderNames.AcceptLanguage))
                 return null;
 
-            var userLanguage = _httpContext.Request.UserLanguages.FirstOrDefault();
+            var userLanguages = _httpContext.Request.Headers[HeaderNames.AcceptLanguage].ToString();
+            if (String.IsNullOrEmpty(userLanguages))
+                return null;
+
+            // Parse the first language from the Accept-Language header
+            var userLanguage = userLanguages.Split(',').FirstOrDefault()?.Trim();
             if (String.IsNullOrEmpty(userLanguage))
+                return null;
+
+            // Remove quality value (e.g., ";q=0.8")
+            var langCode = userLanguage.Split(';').FirstOrDefault()?.Trim();
+            if (String.IsNullOrEmpty(langCode))
                 return null;
 
             var language = _languageService
                 .GetAllLanguages()
-                .FirstOrDefault(l => userLanguage.Equals(l.LanguageCulture, StringComparison.InvariantCultureIgnoreCase));
+                .FirstOrDefault(l => langCode.Equals(l.LanguageCulture, StringComparison.InvariantCultureIgnoreCase));
             if (language != null && language.Published && _storeMappingService.Authorize(language))
             {
                 return language;
@@ -226,11 +243,11 @@ namespace Nop.Web.Framework
                 //load guest customer
                 if (customer == null || customer.Deleted || !customer.Active || customer.RequireReLogin)
                 {
-                    var customerCookie = GetCustomerCookie();
-                    if (customerCookie != null && !String.IsNullOrEmpty(customerCookie.Value))
+                    var customerCookieValue = GetCustomerCookieValue();
+                    if (!String.IsNullOrEmpty(customerCookieValue))
                     {
                         Guid customerGuid;
-                        if (Guid.TryParse(customerCookie.Value, out customerGuid))
+                        if (Guid.TryParse(customerCookieValue, out customerGuid))
                         {
                             var customerByCookie = _customerService.GetCustomerByGuid(customerGuid);
                             if (customerByCookie != null &&

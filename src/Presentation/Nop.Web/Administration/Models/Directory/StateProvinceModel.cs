@@ -1,14 +1,12 @@
-﻿using System.Collections.Generic;
-using System.Web.Mvc;
-using FluentValidation.Attributes;
-using Nop.Admin.Validators.Directory;
+using System.Collections.Generic;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Localization;
 using Nop.Web.Framework.Mvc;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Admin.Models.Directory
 {
-    [Validator(typeof(StateProvinceValidator))]
     public partial class StateProvinceModel : BaseNopEntityModel, ILocalizedModel<StateProvinceLocalizedModel>
     {
         public StateProvinceModel()
@@ -18,11 +16,9 @@ namespace Nop.Admin.Models.Directory
         public int CountryId { get; set; }
 
         [NopResourceDisplayName("Admin.Configuration.Countries.States.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
 
         [NopResourceDisplayName("Admin.Configuration.Countries.States.Fields.Abbreviation")]
-        [AllowHtml]
         public string Abbreviation { get; set; }
 
         [NopResourceDisplayName("Admin.Configuration.Countries.States.Fields.Published")]
@@ -39,7 +35,6 @@ namespace Nop.Admin.Models.Directory
         public int LanguageId { get; set; }
         
         [NopResourceDisplayName("Admin.Configuration.Countries.States.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
     }
 }

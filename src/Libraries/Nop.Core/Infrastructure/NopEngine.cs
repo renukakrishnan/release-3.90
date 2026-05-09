@@ -1,13 +1,13 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Web.Mvc;
 using Autofac;
-using Autofac.Integration.Mvc;
+using Autofac.Extensions.DependencyInjection;
 using AutoMapper;
 using Nop.Core.Configuration;
 using Nop.Core.Infrastructure.DependencyManagement;
 using Nop.Core.Infrastructure.Mapper;
+
 
 namespace Nop.Core.Infrastructure
 {
@@ -67,8 +67,8 @@ namespace Nop.Core.Infrastructure
             var container = builder.Build();
             this._containerManager = new ContainerManager(container);
 
-            //set dependency resolver
-            DependencyResolver.SetResolver(new AutofacDependencyResolver(container));
+            //NOTE: In ASP.NET Core, dependency resolution is configured in Startup.ConfigureServices
+            //using Autofac.Extensions.DependencyInjection instead of DependencyResolver.SetResolver
         }
 
         /// <summary>

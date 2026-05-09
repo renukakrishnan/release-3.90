@@ -1,13 +1,15 @@
-﻿using System.Web.Routing;
 using Nop.Web.Framework.Localization;
 using Nop.Web.Framework.Mvc.Routes;
 using Nop.Web.Framework.Seo;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Builder;
+
 
 namespace Nop.Web.Infrastructure
 {
     public partial class GenericUrlRouteProvider : IRouteProvider
     {
-        public void RegisterRoutes(RouteCollection routes)
+        public void RegisterRoutes(IEndpointRouteBuilder routes)
         {
             //generic URLs
             routes.MapGenericPathRoute("GenericUrl",

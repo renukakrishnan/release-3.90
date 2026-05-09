@@ -1,11 +1,14 @@
-﻿using System.Collections.Generic;
-using System.Web.Optimization;
+using System.Collections.Generic;
 
 namespace Nop.Web.Framework.UI
 {
-    public partial class AsIsBundleOrderer : IBundleOrderer
+    /// <summary>
+    /// Preserved for backward compatibility. In ASP.NET Core, bundling is handled
+    /// externally (e.g., via WebOptimizer middleware or build-time tools).
+    /// </summary>
+    public partial class AsIsBundleOrderer
     {
-        public virtual IEnumerable<BundleFile> OrderFiles(BundleContext context, IEnumerable<BundleFile> files)
+        public virtual IEnumerable<string> OrderFiles(IEnumerable<string> files)
         {
             return files;
         }

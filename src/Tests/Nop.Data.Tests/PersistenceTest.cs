@@ -1,7 +1,9 @@
-﻿using System.Data.Entity;
-using System.Data.Entity.Infrastructure;
+using System;
+using Microsoft.EntityFrameworkCore;
 using Nop.Core;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Data.Tests
 {
@@ -13,20 +15,13 @@ namespace Nop.Data.Tests
         [SetUp]
         public virtual void SetUp()
         {
-            //TODO fix compilation warning (below)
-            #pragma warning disable 0618
-            Database.DefaultConnectionFactory = new SqlCeConnectionFactory("System.Data.SqlServerCe.4.0");
-            context = new NopObjectContext(GetTestDbName());
-            context.Database.Delete();
-            context.Database.Create();
+            var options = new DbContextOptionsBuilder<NopObjectContext>()
+                .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+                .Options;
+            context = new NopObjectContext(options);
+            context.Database.EnsureCreated();
         }
 
-        protected string GetTestDbName()
-        {
-            var testDbName = "Data Source=" + System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location) + @"\\Nop.Data.Tests.Db.sdf;Persist Security Info=False";
-            return testDbName;
-        }        
-        
         /// <summary>
         /// Persistance test helper
         /// </summary>
@@ -43,7 +38,10 @@ namespace Nop.Data.Tests
             if (disposeContext)
             {
                 context.Dispose();
-                context = new NopObjectContext(GetTestDbName());
+                var options = new DbContextOptionsBuilder<NopObjectContext>()
+                    .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+                    .Options;
+                context = new NopObjectContext(options);
             }
 
             var fromDb = context.Set<T>().Find(id);

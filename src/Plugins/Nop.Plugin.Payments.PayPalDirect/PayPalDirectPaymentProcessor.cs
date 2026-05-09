@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Web.Routing;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Customers;
@@ -21,10 +20,24 @@ using Nop.Services.Localization;
 using Nop.Services.Orders;
 using Nop.Services.Payments;
 using Nop.Services.Tax;
-using PayPal.Api;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Plugin.Payments.PayPalDirect
 {
+    // TODO: This entire payment processor needs to be reimplemented using the modern PayPal REST API.
+    // The old PayPal SDK 1.8.0 (PayPal.Api namespace) with classes like Payment, CreditCard, Transaction,
+    // Authorization, Sale, Agreement, Webhook, etc. is NOT compatible with .NET Core/.NET 8.
+    // 
+    // Options for replacement:
+    // 1. PayPalCheckoutSdk (https://github.com/paypal/Checkout-NET-SDK) - PayPal's official .NET Core SDK
+    // 2. Direct REST API calls using HttpClient to PayPal v2 Orders/Payments API
+    //    (https://developer.paypal.com/docs/api/orders/v2/)
+    //
+    // Note: PayPal's Direct Credit Card payment (vault) requires PCI compliance.
+    // The modern equivalent uses PayPal's Advanced Credit and Debit Card Payments.
+    // See: https://developer.paypal.com/docs/checkout/advanced/
+
     /// <summary>
     /// PayPalDirect payment processor
     /// </summary>
@@ -154,240 +167,6 @@ namespace Nop.Plugin.Payments.PayPalDirect
             return string.Format("{0}Z", startDate.ToString("s"));
         }
 
-        #region Items
-
-        /// <summary>
-        /// Get PayPal items
-        /// </summary>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <param name="customer">Customer</param>
-        /// <param name="storeId">Store identifier</param>
-        /// <param name="currencyCode">Currency code</param>
-        /// <returns>List of PayPal items</returns>
-        protected List<Item> GetItems(IList<ShoppingCartItem> shoppingCart, Customer customer, int storeId, string currencyCode)
-        {
-            var items = new List<Item>();
-
-            if (!_paypalDirectPaymentSettings.PassPurchasedItems)
-                return items;
-
-            //create PayPal items from shopping cart items
-            items.AddRange(CreateItems(shoppingCart));
-
-            //create PayPal items from checkout attributes
-            items.AddRange(CreateItemsForCheckoutAttributes(customer, storeId));
-
-            //create PayPal item for payment method additional fee
-            items.Add(CreateItemForPaymentAdditionalFee(shoppingCart, customer));
-
-            //currently there are no ways to add discount for all order directly to amount details, so we add them as extra items 
-            //create PayPal item for subtotal discount
-            items.Add(CreateItemForSubtotalDiscount(shoppingCart));
-
-            //create PayPal item for total discount
-            items.Add(CreateItemForTotalDiscount(shoppingCart));
-
-            items.RemoveAll(item => item == null);
-
-            //add currency code for all items
-            items.ForEach(item => item.currency = currencyCode);
-
-            return items;
-        }
-
-        /// <summary>
-        /// Create items from shopping cart
-        /// </summary>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <returns>Collection of PayPal items</returns>
-        protected IEnumerable<Item> CreateItems(IEnumerable<ShoppingCartItem> shoppingCart)
-        {
-            return shoppingCart.Select(shoppingCartItem =>
-            {
-                if (shoppingCartItem.Product == null)
-                    return null;
-
-                var item = new Item();
-
-                //name
-                item.name = shoppingCartItem.Product.Name;
-
-                //sku
-                if (!string.IsNullOrEmpty(shoppingCartItem.AttributesXml))
-                {
-                    var combination = _productAttributeParser.FindProductAttributeCombination(shoppingCartItem.Product, shoppingCartItem.AttributesXml);
-                    item.sku = combination != null && !string.IsNullOrEmpty(combination.Sku) ? combination.Sku : shoppingCartItem.Product.Sku;
-                }
-                else
-                    item.sku = shoppingCartItem.Product.Sku;
-
-                //item price
-                decimal taxRate;
-                var unitPrice = _priceCalculationService.GetUnitPrice(shoppingCartItem);
-                var price = _taxService.GetProductPrice(shoppingCartItem.Product, unitPrice, false, shoppingCartItem.Customer, out taxRate);
-                item.price = price.ToString("N", new CultureInfo("en-US"));
-
-                //quantity
-                item.quantity = shoppingCartItem.Quantity.ToString();
-
-                return item;
-            });
-        }
-
-        /// <summary>
-        /// Create items for checkout attributes
-        /// </summary>
-        /// <param name="customer">Customer</param>
-        /// <param name="storeId">Store identifier</param>
-        /// <returns>Collection of PayPal items</returns>
-        protected IEnumerable<Item> CreateItemsForCheckoutAttributes(Customer customer, int storeId)
-        {
-            var checkoutAttributesXml = customer.GetAttribute<string>(SystemCustomerAttributeNames.CheckoutAttributes, storeId);
-            if (string.IsNullOrEmpty(checkoutAttributesXml))
-                return new List<Item>();
-
-            //get attribute values
-            var attributeValues = _checkoutAttributeParser.ParseCheckoutAttributeValues(checkoutAttributesXml);
-
-            return attributeValues.Select(checkoutAttributeValue =>
-            {
-                if (checkoutAttributeValue.CheckoutAttribute == null)
-                    return null;
-
-                //get price
-                var attributePrice = _taxService.GetCheckoutAttributePrice(checkoutAttributeValue, false, customer);
-
-                //create item
-                return new Item
-                {
-                    name = string.Format("{0} ({1})", checkoutAttributeValue.CheckoutAttribute.Name, checkoutAttributeValue.Name),
-                    price = attributePrice.ToString("N", new CultureInfo("en-US")),
-                    quantity = "1"
-                };
-            });
-        }
-
-        /// <summary>
-        /// Create item for payment method additional fee
-        /// </summary>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <param name="customer">Customer</param>
-        /// <returns>PayPal item</returns>
-        protected Item CreateItemForPaymentAdditionalFee(IList<ShoppingCartItem> shoppingCart, Customer customer)
-        {
-            //get price
-            var paymentAdditionalFee = _paymentService.GetAdditionalHandlingFee(shoppingCart, PluginDescriptor.SystemName);
-            var paymentPrice = _taxService.GetPaymentMethodAdditionalFee(paymentAdditionalFee, false, customer);
-
-            if (paymentPrice <= decimal.Zero)
-                return null;
-
-            //create item
-            return new Item
-            {
-                name = string.Format("Payment method ({0}) additional fee", PluginDescriptor.FriendlyName),
-                price = paymentPrice.ToString("N", new CultureInfo("en-US")),
-                quantity = "1"
-            };
-        }
-
-        /// <summary>
-        /// Create item for discount to order subtotal
-        /// </summary>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <returns>PayPal item</returns>
-        protected Item CreateItemForSubtotalDiscount(IList<ShoppingCartItem> shoppingCart)
-        {
-            //get subtotal discount amount
-            decimal discountAmount;
-            List<DiscountForCaching> discounts;
-            decimal withoutDiscount;
-            decimal subtotal;
-            _orderTotalCalculationService.GetShoppingCartSubTotal(shoppingCart, false, out discountAmount, out discounts, out withoutDiscount, out subtotal);
-
-            if (discountAmount <= decimal.Zero)
-                return null;
-
-            //create item with negative price
-            return new Item
-            {
-                name = "Discount for the subtotal of order",
-                price = (-discountAmount).ToString("N", new CultureInfo("en-US")),
-                quantity = "1"
-            };
-        }
-
-        /// <summary>
-        /// Create item for discount to order total 
-        /// </summary>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <returns>PayPal item</returns>
-        protected Item CreateItemForTotalDiscount(IList<ShoppingCartItem> shoppingCart)
-        {
-            //get total discount amount
-            decimal discountAmount;
-            List<AppliedGiftCard> giftCards;
-            List<DiscountForCaching> discounts;
-            int rewardPoints;
-            decimal rewardPointsAmount;
-            var orderTotal = _orderTotalCalculationService.GetShoppingCartTotal(shoppingCart, out discountAmount,
-                out discounts, out giftCards, out rewardPoints, out rewardPointsAmount);
-
-            if (discountAmount <= decimal.Zero)
-                return null;
-
-            //create item with negative price
-            return new Item
-            {
-                name = "Discount for the total of order",
-                price = (-discountAmount).ToString("N", new CultureInfo("en-US")),
-                quantity = "1"
-            };
-        }
-
-        #endregion
-
-        /// <summary>
-        /// Get transaction amount details
-        /// </summary>
-        /// <param name="paymentRequest">Payment info required for an order processing</param>
-        /// <param name="shoppingCart">Shopping cart</param>
-        /// <param name="items">List of PayPal items</param>
-        /// <returns>Amount details object</returns>
-        protected Details GetAmountDetails(ProcessPaymentRequest paymentRequest, IList<ShoppingCartItem> shoppingCart, IList<Item> items)
-        {
-            //get shipping total
-            var shipping = _orderTotalCalculationService.GetShoppingCartShippingTotal(shoppingCart, false);
-            var shippingTotal = shipping.HasValue ? shipping.Value : 0;
-
-            //get tax total
-            SortedDictionary<decimal, decimal> taxRatesDictionary;
-            var taxTotal = _orderTotalCalculationService.GetTaxTotal(shoppingCart, out taxRatesDictionary);
-
-            //get subtotal
-            var subTotal = decimal.Zero;
-            if (items != null && items.Any())
-            {
-                //items passed to PayPal, so calculate subtotal based on them
-                var tmpPrice = decimal.Zero;
-                var tmpQuantity = 0;
-                subTotal = items.Sum(item => !decimal.TryParse(item.price, out tmpPrice) || !int.TryParse(item.quantity, out tmpQuantity) ? 0 : tmpPrice * tmpQuantity);
-            }
-            else
-                subTotal = paymentRequest.OrderTotal - shippingTotal - taxTotal;
-
-            //adjust order total to avoid PayPal payment error: "Transaction amount details (subtotal, tax, shipping) must add up to specified amount total"
-            paymentRequest.OrderTotal = Math.Round(shippingTotal, 2) + Math.Round(subTotal, 2) + Math.Round(taxTotal, 2);
-
-            //create amount details
-            return new Details
-            {
-                shipping = shippingTotal.ToString("N", new CultureInfo("en-US")),
-                subtotal = subTotal.ToString("N", new CultureInfo("en-US")),
-                tax = taxTotal.ToString("N", new CultureInfo("en-US"))
-            };
-        }
-
         #endregion
 
         #region Methods
@@ -399,196 +178,20 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Process payment result</returns>
         public ProcessPaymentResult ProcessPayment(ProcessPaymentRequest processPaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API (v2 Orders/Payments).
+            // Previously used PayPal.Api.Payment.Create() with credit card funding instrument.
+            // The modern equivalent is PayPal Advanced Credit and Debit Card Payments:
+            // https://developer.paypal.com/docs/checkout/advanced/
+            // 
+            // Steps needed:
+            // 1. Get access token via OAuth2 (client_id + secret)
+            // 2. Create order via POST /v2/checkout/orders with card payment source
+            // 3. Capture or authorize the payment
+            // 4. Map the response status to ProcessPaymentResult
+
             var result = new ProcessPaymentResult();
-
-            var customer = _customerService.GetCustomerById(processPaymentRequest.CustomerId);
-            if (customer == null)
-                throw new Exception("Customer cannot be loaded");
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                
-                //currency
-                var currency = _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId);
-
-                //get current shopping cart
-                var shoppingCart = customer.ShoppingCartItems
-                    .Where(shoppingCartItem => shoppingCartItem.ShoppingCartType == ShoppingCartType.ShoppingCart)
-                    .LimitPerStore(processPaymentRequest.StoreId).ToList();
-
-                //items
-                var items = GetItems(shoppingCart, customer, processPaymentRequest.StoreId, currency.CurrencyCode);
-
-                //amount details
-                var amountDetails = GetAmountDetails(processPaymentRequest, shoppingCart, items);
-
-                //payment
-                var payment = new Payment()
-                {
-                    #region payer
-
-                    payer = new Payer()
-                    {
-                        payment_method = "credit_card",
-
-                        #region credit card info
-
-                        funding_instruments = new List<FundingInstrument>
-                        {
-                            new FundingInstrument
-                            {
-                                credit_card = new CreditCard
-                                {
-                                    type = processPaymentRequest.CreditCardType.ToLowerInvariant(),
-                                    number = processPaymentRequest.CreditCardNumber,
-                                    cvv2 = processPaymentRequest.CreditCardCvv2,
-                                    expire_month = processPaymentRequest.CreditCardExpireMonth,
-                                    expire_year = processPaymentRequest.CreditCardExpireYear
-                                }
-                            }
-                        },
-
-                        #endregion
-
-                        #region payer info
-
-                        payer_info = new PayerInfo
-                        {
-                            #region billing address
-
-                            billing_address = customer.BillingAddress == null ? null : new Address
-                            {
-                                country_code = customer.BillingAddress.Country != null ? customer.BillingAddress.Country.TwoLetterIsoCode : null,
-                                state = customer.BillingAddress.StateProvince != null ? customer.BillingAddress.StateProvince.Abbreviation : null,
-                                city = customer.BillingAddress.City,
-                                line1 = customer.BillingAddress.Address1,
-                                line2 = customer.BillingAddress.Address2,
-                                phone = customer.BillingAddress.PhoneNumber,
-                                postal_code = customer.BillingAddress.ZipPostalCode
-                            },
-
-                            #endregion
-
-                            email = customer.BillingAddress != null ? customer.BillingAddress.Email : null,
-                            first_name = customer.BillingAddress != null ? customer.BillingAddress.FirstName : null,
-                            last_name = customer.BillingAddress != null ? customer.BillingAddress.LastName : null
-                        }
-
-                        #endregion
-                    },
-
-                    #endregion
-
-                    #region transaction
-
-                    transactions = new List<Transaction>()
-                    {
-                        new Transaction
-                        {
-                            #region amount
-
-                            amount = new Amount
-                            {
-                                details = amountDetails,
-                                total = processPaymentRequest.OrderTotal.ToString("N", new CultureInfo("en-US")),
-                                currency = currency != null ? currency.CurrencyCode : null
-                            },
-
-                            #endregion
-
-                            item_list = new ItemList
-                            {
-                                items = items,
-
-                                #region shipping address
-
-                                shipping_address = customer.ShippingAddress == null ? null : new ShippingAddress
-                                {
-                                    country_code = customer.ShippingAddress.Country != null ? customer.ShippingAddress.Country.TwoLetterIsoCode : null,
-                                    state = customer.ShippingAddress.StateProvince != null ? customer.ShippingAddress.StateProvince.Abbreviation : null,
-                                    city = customer.ShippingAddress.City,
-                                    line1 = customer.ShippingAddress.Address1,
-                                    line2 = customer.ShippingAddress.Address2,
-                                    phone = customer.ShippingAddress.PhoneNumber,
-                                    postal_code = customer.ShippingAddress.ZipPostalCode,
-                                    recipient_name = string.Format("{0} {1}", customer.ShippingAddress.FirstName, customer.ShippingAddress.LastName)
-                                }
-
-                                #endregion
-                            },
-
-                            invoice_number = processPaymentRequest.OrderGuid != Guid.Empty ? processPaymentRequest.OrderGuid.ToString() : null
-                        }
-                    },
-
-                    #endregion
-
-                    intent = _paypalDirectPaymentSettings.TransactMode == TransactMode.Authorize ? "authorize" : "sale",
-                }.Create(apiContext);
-
-                if (payment.transactions[0].related_resources.Any() && payment.transactions[0].related_resources[0] != null)
-                    if (_paypalDirectPaymentSettings.TransactMode == TransactMode.Authorize)
-                    {
-                        var authorization = payment.transactions[0].related_resources[0].authorization;
-                        if (authorization != null)
-                        {
-                            if (authorization.fmf_details != null && !string.IsNullOrEmpty(authorization.fmf_details.filter_id))
-                            {
-                                result.AuthorizationTransactionResult = string.Format("Authorization is {0}. Based on fraud filter: {1}. {2}",
-                                    authorization.fmf_details.filter_type, authorization.fmf_details.name, authorization.fmf_details.description);
-                                result.NewPaymentStatus = GetPaymentStatus(Authorization.Get(apiContext, authorization.id).state);
-                            }
-                            else
-                            {
-                                result.AuthorizationTransactionResult = authorization.state;
-                                result.NewPaymentStatus = GetPaymentStatus(authorization.state);
-                            }
-                            result.AuthorizationTransactionId = authorization.id;
-                        }
-                    }
-                    else
-                    {
-                        var sale = payment.transactions[0].related_resources[0].sale;
-                        if (sale != null)
-                        {
-                            if (sale.fmf_details != null && !string.IsNullOrEmpty(sale.fmf_details.filter_id))
-                            {
-                                result.CaptureTransactionResult = string.Format("Sale is {0}. Based on fraud filter: {1}. {2}",
-                                    sale.fmf_details.filter_type, sale.fmf_details.name, sale.fmf_details.description);
-                                result.NewPaymentStatus = GetPaymentStatus(Sale.Get(apiContext, sale.id).state);
-                            }
-                            else
-                            {
-                                result.CaptureTransactionResult = sale.state;
-                                result.NewPaymentStatus = GetPaymentStatus(sale.state);
-                            }
-                            result.CaptureTransactionId = sale.id;
-                            result.AvsResult = sale.processor_response != null ? sale.processor_response.avs_code : string.Empty;
-
-                        }
-                    }
-                else
-                    result.AddError("PayPal error");
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-            
+            result.AddError("PayPal Direct payment processing needs to be reimplemented with the modern PayPal REST SDK. " +
+                "The old PayPal SDK 1.8.0 is not compatible with .NET 8.");
             return result;
         }
 
@@ -633,46 +236,13 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Capture payment result</returns>
         public CapturePaymentResult Capture(CapturePaymentRequest capturePaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Authorization.Get() then authorization.Capture().
+            // Modern equivalent: POST /v2/payments/authorizations/{authorization_id}/capture
+            // https://developer.paypal.com/docs/api/payments/v2/#authorizations_capture
+
             var result = new CapturePaymentResult();
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                var authorization = Authorization.Get(apiContext, capturePaymentRequest.Order.AuthorizationTransactionId);
-                var currency = _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId);
-                var capture = new Capture
-                {
-                    amount = new Amount
-                    {
-                        total = capturePaymentRequest.Order.OrderTotal.ToString("N", new CultureInfo("en-US")),
-                        currency = currency != null ? currency.CurrencyCode : null
-                    },
-                    is_final_capture = true
-                };
-                capture = authorization.Capture(apiContext, capture);
-
-                result.CaptureTransactionId = capture.id;
-                result.CaptureTransactionResult = capture.state;
-                result.NewPaymentStatus = GetPaymentStatus(capture.state);
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-
+            result.AddError("PayPal capture needs to be reimplemented with the modern PayPal REST SDK.");
             return result;
         }
 
@@ -683,42 +253,13 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Result</returns>
         public RefundPaymentResult Refund(RefundPaymentRequest refundPaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Capture.Refund().
+            // Modern equivalent: POST /v2/payments/captures/{capture_id}/refund
+            // https://developer.paypal.com/docs/api/payments/v2/#captures_refund
+
             var result = new RefundPaymentResult();
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                var currency = _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId);
-                var refundRequest = new RefundRequest
-                {
-                    amount = new Amount
-                    {
-                        total = refundPaymentRequest.AmountToRefund.ToString("N", new CultureInfo("en-US")),
-                        currency = currency != null ? currency.CurrencyCode : null
-                    }
-                };
-                PayPal.Api.Capture.Refund(apiContext, refundPaymentRequest.Order.CaptureTransactionId, refundRequest);
-                var capture = PayPal.Api.Capture.Get(apiContext, refundPaymentRequest.Order.CaptureTransactionId);
-                result.NewPaymentStatus = GetPaymentStatus(capture.state);
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-
+            result.AddError("PayPal refund needs to be reimplemented with the modern PayPal REST SDK.");
             return result;
         }
 
@@ -729,34 +270,13 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Result</returns>
         public VoidPaymentResult Void(VoidPaymentRequest voidPaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Authorization.Get() then authorization.Void().
+            // Modern equivalent: POST /v2/payments/authorizations/{authorization_id}/void
+            // https://developer.paypal.com/docs/api/payments/v2/#authorizations_void
+
             var result = new VoidPaymentResult();
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                var authorization = Authorization.Get(apiContext, voidPaymentRequest.Order.AuthorizationTransactionId);
-                authorization = authorization.Void(apiContext);
-
-                result.NewPaymentStatus = GetPaymentStatus(authorization.state);
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-
+            result.AddError("PayPal void needs to be reimplemented with the modern PayPal REST SDK.");
             return result;
         }
 
@@ -767,186 +287,18 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Process payment result</returns>
         public ProcessPaymentResult ProcessRecurringPayment(ProcessPaymentRequest processPaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Plan, PayPal.Api.Agreement for billing subscriptions.
+            // Modern equivalent: PayPal Subscriptions API v1
+            // https://developer.paypal.com/docs/api/subscriptions/v1/
+            //
+            // Steps needed:
+            // 1. Create a billing plan (POST /v1/billing/plans)
+            // 2. Activate the plan (POST /v1/billing/plans/{id}/activate)
+            // 3. Create a subscription (POST /v1/billing/subscriptions)
+
             var result = new ProcessPaymentResult();
-
-            var customer = _customerService.GetCustomerById(processPaymentRequest.CustomerId);
-            if (customer == null)
-                throw new Exception("Customer cannot be loaded");
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                var currency = _currencyService.GetCurrencyById(_currencySettings.PrimaryStoreCurrencyId);
-
-                //check that webhook exists
-                if (string.IsNullOrEmpty(_paypalDirectPaymentSettings.WebhookId))
-                {
-                    result.AddError("Recurring payments are not available until you create a webhook");
-                    return result;
-                }
-
-                Webhook.Get(apiContext, _paypalDirectPaymentSettings.WebhookId);
-
-                //create the plan
-                var url = _webHelper.GetStoreLocation(_storeContext.CurrentStore.SslEnabled);
-                var billingPlan = new Plan
-                {
-                    name = processPaymentRequest.OrderGuid.ToString(),
-                    description = string.Format("nopCommerce billing plan for the {0} order", processPaymentRequest.OrderGuid),
-                    type = "fixed",
-                    merchant_preferences = new MerchantPreferences
-                    {
-                        return_url = url,
-                        cancel_url = url,
-                        auto_bill_amount = "YES",
-                        //setting setup fee as the first payment (workaround for the processing first payment immediately)
-                        setup_fee = new PayPal.Api.Currency
-                        {
-                            currency = currency != null ? currency.CurrencyCode : null,
-                            value = processPaymentRequest.OrderTotal.ToString("N", new CultureInfo("en-US"))
-                        }
-                    },
-                    payment_definitions = new List<PaymentDefinition>
-                    {
-                        new PaymentDefinition
-                        {
-                             name = "nopCommerce payment for the billing plan",
-                             type = "REGULAR",
-                             frequency_interval = processPaymentRequest.RecurringCycleLength.ToString(),
-                             frequency = processPaymentRequest.RecurringCyclePeriod.ToString().TrimEnd('s'),
-                             cycles = (processPaymentRequest.RecurringTotalCycles - 1).ToString(),
-                             amount = new PayPal.Api.Currency
-                             {
-                                 currency = currency != null ? currency.CurrencyCode : null,
-                                 value = processPaymentRequest.OrderTotal.ToString("N", new CultureInfo("en-US"))
-                             }
-                        }
-                    }
-                }.Create(apiContext);
-
-                //activate the plan
-                var patchRequest = new PatchRequest()
-                {
-                    new Patch()
-                    {
-                        op = "replace",
-                        path = "/",
-                        value = new Plan
-                        {
-                            state = "ACTIVE"
-                        }
-                    }
-                };
-                billingPlan.Update(apiContext, patchRequest);
-
-                //create subscription
-                var subscription = new Agreement
-                {
-                    name = string.Format("nopCommerce subscription for the {0} order", processPaymentRequest.OrderGuid),
-                    //we set order guid in the description, then use it in the webhook handler
-                    description = processPaymentRequest.OrderGuid.ToString(),
-                    //setting start date as the next date of recurring payments as the setup fee was the first payment
-                    start_date = GetStartDate(processPaymentRequest.RecurringCyclePeriod, processPaymentRequest.RecurringCycleLength),
-                    
-                    #region payer
-
-                    payer = new Payer()
-                    {
-                        payment_method = "credit_card",
-                        
-                        #region credit card info
-
-                        funding_instruments = new List<FundingInstrument>
-                        {
-                            new FundingInstrument
-                            {
-                                credit_card = new CreditCard
-                                {
-                                    type = processPaymentRequest.CreditCardType.ToLowerInvariant(),
-                                    number = processPaymentRequest.CreditCardNumber,
-                                    cvv2 = processPaymentRequest.CreditCardCvv2,
-                                    expire_month = processPaymentRequest.CreditCardExpireMonth,
-                                    expire_year = processPaymentRequest.CreditCardExpireYear
-                                }
-                            }
-                        },
-
-                        #endregion
-
-                        #region payer info
-
-                        payer_info = new PayerInfo
-                        {
-                            #region billing address
-
-                            billing_address = customer.BillingAddress == null ? null : new Address
-                            {
-                                country_code = customer.BillingAddress.Country != null ? customer.BillingAddress.Country.TwoLetterIsoCode : null,
-                                state = customer.BillingAddress.StateProvince != null ? customer.BillingAddress.StateProvince.Abbreviation : null,
-                                city = customer.BillingAddress.City,
-                                line1 = customer.BillingAddress.Address1,
-                                line2 = customer.BillingAddress.Address2,
-                                phone = customer.BillingAddress.PhoneNumber,
-                                postal_code = customer.BillingAddress.ZipPostalCode
-                            },
-
-                            #endregion
-
-                            email = customer.BillingAddress.Email,
-                            first_name = customer.BillingAddress.FirstName,
-                            last_name = customer.BillingAddress.LastName
-                        }
-
-                        #endregion
-                    },
-
-                    #endregion
-
-                    #region shipping address
-
-                    shipping_address = customer.ShippingAddress == null ? null : new ShippingAddress
-                    {
-                        country_code = customer.ShippingAddress.Country != null ? customer.ShippingAddress.Country.TwoLetterIsoCode : null,
-                        state = customer.ShippingAddress.StateProvince != null ? customer.ShippingAddress.StateProvince.Abbreviation : null,
-                        city = customer.ShippingAddress.City,
-                        line1 = customer.ShippingAddress.Address1,
-                        line2 = customer.ShippingAddress.Address2,
-                        phone = customer.ShippingAddress.PhoneNumber,
-                        postal_code = customer.ShippingAddress.ZipPostalCode
-                    },
-
-                    #endregion
-
-                    plan = new Plan
-                    {
-                        id = billingPlan.id
-                    }
-                }.Create(apiContext);
-
-                //if first payment failed, try again
-                if (string.IsNullOrEmpty(subscription.agreement_details.last_payment_date))
-                    subscription.BillBalance(apiContext, new AgreementStateDescriptor { amount = subscription.agreement_details.outstanding_balance });
-
-                result.SubscriptionTransactionId = subscription.id;
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-
+            result.AddError("PayPal recurring payment needs to be reimplemented with the modern PayPal Subscriptions API.");
             return result;
         }
 
@@ -957,36 +309,13 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// <returns>Result</returns>
         public CancelRecurringPaymentResult CancelRecurringPayment(CancelRecurringPaymentRequest cancelPaymentRequest)
         {
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Agreement.Get() then subscription.Cancel().
+            // Modern equivalent: POST /v1/billing/subscriptions/{id}/cancel
+            // https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_cancel
+
             var result = new CancelRecurringPaymentResult();
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(_paypalDirectPaymentSettings);
-                var subscription = Agreement.Get(apiContext, cancelPaymentRequest.Order.SubscriptionTransactionId);
-                var reason = new AgreementStateDescriptor
-                {
-                    note = string.Format("Cancel subscription {0}", cancelPaymentRequest.Order.OrderGuid)
-                };
-                subscription.Cancel(apiContext, reason);
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        result.AddError(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => result.AddError(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                }
-
-                //if there are not the specific errors add exception message
-                if (result.Success)
-                    result.AddError(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-            }
-
+            result.AddError("PayPal cancel recurring payment needs to be reimplemented with the modern PayPal REST SDK.");
             return result;
         }
 
@@ -1082,17 +411,8 @@ namespace Nop.Plugin.Payments.PayPalDirect
         /// </summary>
         public override void Uninstall()
         {
-            //delete webhook
-            var settings = _settingService.LoadSetting<PayPalDirectPaymentSettings>();
-            if (!string.IsNullOrEmpty(settings.WebhookId))
-            {
-                try
-                {
-                    var apiContext = PaypalHelper.GetApiContext(settings);
-                    Webhook.Delete(apiContext, settings.WebhookId);
-                }
-                catch (PayPal.PayPalException) { }
-            }
+            // TODO: Previously deleted the webhook via PayPal.Api.Webhook.Delete().
+            // Reimplement using modern PayPal REST API: DELETE /v1/notifications/webhooks/{webhook_id}
 
             //settings
             _settingService.DeleteSetting<PayPalDirectPaymentSettings>();

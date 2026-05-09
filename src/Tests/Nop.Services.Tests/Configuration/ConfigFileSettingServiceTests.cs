@@ -1,8 +1,10 @@
-﻿using System;
+using System;
 using System.Linq;
 using Nop.Services.Configuration;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Configuration
 {

@@ -1,14 +1,9 @@
 using Autofac;
-using Autofac.Core;
 using Nop.Core.Configuration;
-using Nop.Core.Data;
 using Nop.Core.Infrastructure;
 using Nop.Core.Infrastructure.DependencyManagement;
-using Nop.Data;
 using Nop.Plugin.Pickup.PickupInStore.Data;
-using Nop.Plugin.Pickup.PickupInStore.Domain;
 using Nop.Plugin.Pickup.PickupInStore.Services;
-using Nop.Web.Framework.Mvc;
 
 namespace Nop.Plugin.Pickup.PickupInStore.Infrastructure
 {
@@ -26,15 +21,7 @@ namespace Nop.Plugin.Pickup.PickupInStore.Infrastructure
         public virtual void Register(ContainerBuilder builder, ITypeFinder typeFinder, NopConfig config)
         {
             builder.RegisterType<StorePickupPointService>().As<IStorePickupPointService>().InstancePerLifetimeScope();
-
-            //data context
-            this.RegisterPluginDataContext<StorePickupPointObjectContext>(builder, "nop_object_context_pickup_in_store-pickup");
-
-            //override required repository with our custom context
-            builder.RegisterType<EfRepository<StorePickupPoint>>()
-                .As<IRepository<StorePickupPoint>>()
-                .WithParameter(ResolvedParameter.ForNamed<IDbContext>("nop_object_context_pickup_in_store-pickup"))
-                .InstancePerLifetimeScope();
+            builder.RegisterType<StorePickupPointObjectContext>().AsSelf().InstancePerLifetimeScope();
         }
 
         /// <summary>

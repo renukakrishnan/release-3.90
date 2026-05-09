@@ -1,4 +1,6 @@
-﻿using NUnit.Framework;
+using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Customers
 {

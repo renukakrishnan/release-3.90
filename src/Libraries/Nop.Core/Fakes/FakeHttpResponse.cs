@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Web;
 
 namespace Nop.Core.Fakes
@@ -26,7 +26,7 @@ namespace Nop.Core.Fakes
             _outputString.Append(s);
         }
 
-        public override string ApplyAppPathModifier(string virtualPath)
+        public new string ApplyAppPathModifier(string virtualPath)
         {
             return virtualPath;
         }

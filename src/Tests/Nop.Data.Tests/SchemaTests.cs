@@ -1,6 +1,9 @@
-﻿using System.Data.Entity;
+using System;
+using Microsoft.EntityFrameworkCore;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Data.Tests
 {
@@ -10,8 +13,10 @@ namespace Nop.Data.Tests
         [Test]
         public void Can_generate_schema()
         {
-            Database.SetInitializer<NopObjectContext>(null);
-            var ctx = new NopObjectContext("Test");
+            var options = new DbContextOptionsBuilder<NopObjectContext>()
+                .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+                .Options;
+            var ctx = new NopObjectContext(options);
             string result = ctx.CreateDatabaseScript();
             result.ShouldNotBeNull();
         }

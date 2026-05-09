@@ -1,5 +1,7 @@
-﻿using Nop.Web.Validators.Blogs;
+using Nop.Web.Validators.Blogs;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Public.Validators.Blogs
 {

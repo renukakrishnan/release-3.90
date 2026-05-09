@@ -1,8 +1,9 @@
-﻿using System.Linq;
-using System.Web.Mvc;
-using System.Web.UI;
+using System.IO;
+using System.Linq;
 using Nop.Core;
 using Nop.Core.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Rendering;
+
 
 namespace Nop.Web.Framework.Security.Captcha
 {
@@ -24,42 +25,32 @@ namespace Nop.Web.Framework.Security.Captcha
             _version = version;
         }
 
-        public void RenderControl(HtmlTextWriter writer)
+        public void RenderControl(TextWriter writer)
         {
             SetTheme();
 
             if (_version == ReCaptchaVersion.Version1)
             {
-                var scriptCaptchaOptionsTag = new TagBuilder("script");
-                scriptCaptchaOptionsTag.Attributes.Add("type", MimeTypes.TextJavascript);
-                scriptCaptchaOptionsTag.InnerHtml =
-                    string.Format("var RecaptchaOptions = {{ theme: '{0}', tabindex: 0 }}; ", Theme);
-                writer.Write(scriptCaptchaOptionsTag.ToString(TagRenderMode.Normal));
+                writer.Write($"<script type=\"{MimeTypes.TextJavascript}\">");
+                writer.Write($"var RecaptchaOptions = {{ theme: '{Theme}', tabindex: 0 }}; ");
+                writer.Write("</script>");
 
                 var webHelper = EngineContext.Current.Resolve<IWebHelper>();
-                var scriptLoadApiTag = new TagBuilder("script");
                 var scriptSrc = webHelper.IsCurrentConnectionSecured() ? 
                     string.Format(RECAPTCHA_API_URL_HTTPS_VERSION1, PublicKey) :
                     string.Format(RECAPTCHA_API_URL_HTTP_VERSION1, PublicKey);
-                scriptLoadApiTag.Attributes.Add("src", scriptSrc);
-                writer.Write(scriptLoadApiTag.ToString(TagRenderMode.Normal));
+                writer.Write($"<script src=\"{scriptSrc}\"></script>");
             }
             else if (_version == ReCaptchaVersion.Version2)
             {
-                var scriptCallbackTag = new TagBuilder("script");
-                scriptCallbackTag.Attributes.Add("type", MimeTypes.TextJavascript);
-                scriptCallbackTag.InnerHtml = string.Format("var onloadCallback = function() {{grecaptcha.render('{0}', {{'sitekey' : '{1}', 'theme' : '{2}' }});}};", Id, PublicKey, Theme);
-                writer.Write(scriptCallbackTag.ToString(TagRenderMode.Normal));
+                writer.Write($"<script type=\"{MimeTypes.TextJavascript}\">");
+                writer.Write($"var onloadCallback = function() {{grecaptcha.render('{Id}', {{'sitekey' : '{PublicKey}', 'theme' : '{Theme}' }});}};");
+                writer.Write("</script>");
 
-                var captchaTag = new TagBuilder("div");
-                captchaTag.Attributes.Add("id", Id);
-                writer.Write(captchaTag.ToString(TagRenderMode.Normal));
+                writer.Write($"<div id=\"{Id}\"></div>");
 
-                var scriptLoadApiTag = new TagBuilder("script");
-                scriptLoadApiTag.Attributes.Add("src", RECAPTCHA_API_URL_VERSION2 + (string.IsNullOrEmpty(Language) ? "" : string.Format("&hl={0}", Language)));
-                scriptLoadApiTag.Attributes.Add("async", null);
-                scriptLoadApiTag.Attributes.Add("defer", null);
-                writer.Write(scriptLoadApiTag.ToString(TagRenderMode.Normal));
+                var apiUrl = RECAPTCHA_API_URL_VERSION2 + (string.IsNullOrEmpty(Language) ? "" : $"&hl={Language}");
+                writer.Write($"<script src=\"{apiUrl}\" async defer></script>");
             }
         }
 

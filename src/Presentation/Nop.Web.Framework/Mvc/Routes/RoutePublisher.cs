@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Web.Routing;
 using Nop.Core.Infrastructure;
 using Nop.Core.Plugins;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Web.Framework.Mvc.Routes
 {
@@ -49,7 +50,7 @@ namespace Nop.Web.Framework.Mvc.Routes
         /// Register routes
         /// </summary>
         /// <param name="routes">Routes</param>
-        public virtual void RegisterRoutes(RouteCollection routes)
+        public virtual void RegisterRoutes(IEndpointRouteBuilder routes)
         {
             var routeProviderTypes = typeFinder.FindClassesOfType<IRouteProvider>();
             var routeProviders = new List<IRouteProvider>();

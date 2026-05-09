@@ -1,7 +1,9 @@
-﻿using Nop.Core.Domain.Security;
+using Nop.Core.Domain.Security;
 using Nop.Services.Security;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Security
 {

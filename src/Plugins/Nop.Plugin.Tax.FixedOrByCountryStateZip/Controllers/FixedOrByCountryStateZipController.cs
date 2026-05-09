@@ -1,5 +1,4 @@
-﻿using System.Linq;
-using System.Web.Mvc;
+using System.Linq;
 using Nop.Core;
 using Nop.Plugin.Tax.FixedOrByCountryStateZip.Domain;
 using Nop.Plugin.Tax.FixedOrByCountryStateZip.Models;
@@ -13,6 +12,10 @@ using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Kendoui;
 using Nop.Web.Framework.Mvc;
 using Nop.Web.Framework.Security;
+using Microsoft.AspNetCore.Mvc;
+
+using Microsoft.AspNetCore.Mvc.Rendering;
+
 
 namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
 {
@@ -47,17 +50,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
             this._countryStateZipSettings = countryStateZipSettings;
         }
 
-        protected override void Initialize(System.Web.Routing.RequestContext requestContext)
-        {
-            //little hack here
-            //always set culture to 'en-US' (Telerik has a bug related to editing decimal values in other cultures). Like currently it's done for admin area in Global.asax.cs
-            CommonHelper.SetTelerikCulture();
-
-            base.Initialize(requestContext);
-        }
-
-        [ChildActionOnly]
-        public ActionResult Configure()
+        public IActionResult Configure()
         {
             var taxCategories = _taxCategoryService.GetAllTaxCategories();
             if (!taxCategories.Any())
@@ -90,7 +83,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        public ActionResult SaveMode(bool value)
+        public IActionResult SaveMode(bool value)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return Content("Access denied");
@@ -102,7 +95,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
             return Json(new
             {
                 Result = true
-            }, JsonRequestBehavior.AllowGet);
+            });
         }
 
         #region Fixed tax
@@ -115,7 +108,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        public ActionResult FixedRatesList(DataSourceRequest command)
+        public IActionResult FixedRatesList(DataSourceRequest command)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return ErrorForKendoGridJson("Access denied");
@@ -137,7 +130,7 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        public ActionResult FixedRateUpdate(FixedTaxRateModel model)
+        public IActionResult FixedRateUpdate(FixedTaxRateModel model)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return Content("Access denied");
@@ -155,8 +148,8 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         #region Tax by country/state/zip
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult RatesByCountryStateZipList(DataSourceRequest command)
+        [ValidateAntiForgeryToken]
+        public IActionResult RatesByCountryStateZipList(DataSourceRequest command)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return ErrorForKendoGridJson("Access denied");
@@ -202,8 +195,8 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult AddRateByCountryStateZip(ConfigurationModel model)
+        [ValidateAntiForgeryToken]
+        public IActionResult AddRateByCountryStateZip(ConfigurationModel model)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return Content("Access denied");
@@ -223,8 +216,8 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult UpdateRateByCountryStateZip(CountryStateZipModel model)
+        [ValidateAntiForgeryToken]
+        public IActionResult UpdateRateByCountryStateZip(CountryStateZipModel model)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return Content("Access denied");
@@ -238,8 +231,8 @@ namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Controllers
         }
 
         [HttpPost]
-        [AdminAntiForgery]
-        public ActionResult DeleteRateByCountryStateZip(int id)
+        [ValidateAntiForgeryToken]
+        public IActionResult DeleteRateByCountryStateZip(int id)
         {
             if (!_permissionService.Authorize(StandardPermissionProvider.ManageTaxSettings))
                 return Content("Access denied");

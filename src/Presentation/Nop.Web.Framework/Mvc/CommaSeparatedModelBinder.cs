@@ -1,35 +1,42 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Web.Mvc;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+
 
 namespace Nop.Web.Framework.Mvc
 {
-    public class CommaSeparatedModelBinder : DefaultModelBinder
+    /// <summary>
+    /// Model binder that handles comma-separated values in query string/form data
+    /// </summary>
+    public class CommaSeparatedModelBinder : IModelBinder
     {
         private static readonly MethodInfo ToArrayMethod = typeof(Enumerable).GetMethod("ToArray");
 
-        public override object BindModel(ControllerContext controllerContext, ModelBindingContext bindingContext)
+        public Task BindModelAsync(ModelBindingContext bindingContext)
         {
-            return BindCsv(bindingContext.ModelType, bindingContext.ModelName, bindingContext)
-                    ?? base.BindModel(controllerContext, bindingContext);
-        }
+            var modelType = bindingContext.ModelType;
+            var modelName = bindingContext.ModelName;
 
-        protected override object GetPropertyValue(ControllerContext controllerContext, ModelBindingContext bindingContext, System.ComponentModel.PropertyDescriptor propertyDescriptor, IModelBinder propertyBinder)
-        {
-            return BindCsv(propertyDescriptor.PropertyType, propertyDescriptor.Name, bindingContext)
-                    ?? base.GetPropertyValue(controllerContext, bindingContext, propertyDescriptor, propertyBinder);
+            var result = BindCsv(modelType, modelName, bindingContext);
+            if (result != null)
+            {
+                bindingContext.Result = ModelBindingResult.Success(result);
+            }
+
+            return Task.CompletedTask;
         }
 
         private object BindCsv(Type type, string name, ModelBindingContext bindingContext)
         {
             if (type.GetInterface(typeof(IEnumerable).Name) != null)
             {
-                var actualValue = bindingContext.ValueProvider.GetValue(name);
+                var valueProviderResult = bindingContext.ValueProvider.GetValue(name);
 
-                if (actualValue != null)
+                if (valueProviderResult != ValueProviderResult.None)
                 {
                     var valueType = type.GetElementType() ?? type.GetGenericArguments().FirstOrDefault();
 
@@ -37,7 +44,7 @@ namespace Nop.Web.Framework.Mvc
                     {
                         var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(valueType));
 
-                        foreach (var splitValue in actualValue.AttemptedValue.Split(new[] { ',' }))
+                        foreach (var splitValue in valueProviderResult.FirstValue.Split(new[] { ',' }))
                         {
                             if (!String.IsNullOrWhiteSpace(splitValue))
                                 list.Add(Convert.ChangeType(splitValue, valueType));

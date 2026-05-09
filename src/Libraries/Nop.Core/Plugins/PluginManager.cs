@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Diagnostics;
@@ -6,15 +6,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
-using System.Web;
-using System.Web.Compilation;
 using Nop.Core.ComponentModel;
 using Nop.Core.Plugins;
 
 //Contributor: Umbraco (http://www.umbraco.com). Thanks a lot! 
 //SEE THIS POST for full details of what this does - http://shazwazza.com/post/Developing-a-plugin-framework-in-ASPNET-with-medium-trust.aspx
 
-[assembly: PreApplicationStartMethod(typeof(PluginManager), "Initialize")]
 namespace Nop.Core.Plugins
 {
     /// <summary>
@@ -295,15 +292,6 @@ namespace Nop.Core.Plugins
         /// <returns>Result</returns>
         private static bool IsAlreadyLoaded(FileInfo fileInfo)
         {
-            //compare full assembly name
-            //var fileAssemblyName = AssemblyName.GetAssemblyName(fileInfo.FullName);
-            //foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
-            //{
-            //    if (a.FullName.Equals(fileAssemblyName.FullName, StringComparison.InvariantCultureIgnoreCase))
-            //        return true;
-            //}
-            //return false;
-
             //do not compare the full assembly name, just filename
             try
             {
@@ -325,7 +313,7 @@ namespace Nop.Core.Plugins
         }
 
         /// <summary>
-        /// Perform file deply
+        /// Perform file deploy
         /// </summary>
         /// <param name="plug">Plugin file info</param>
         /// <returns>Assembly</returns>
@@ -347,7 +335,7 @@ namespace Nop.Core.Plugins
             }
             else
             {
-                var directory = AppDomain.CurrentDomain.DynamicDirectory;
+                var directory = AppDomain.CurrentDomain.BaseDirectory;
                 Debug.WriteLine(plug.FullName + " to " + directory);
                 //were running in full trust so copy to standard dynamic folder
                 shadowCopiedPlug = InitializeFullTrust(plug, new DirectoryInfo(directory));
@@ -355,10 +343,6 @@ namespace Nop.Core.Plugins
 
             //we can now register the plugin definition
             var shadowCopiedAssembly = Assembly.Load(AssemblyName.GetAssemblyName(shadowCopiedPlug.FullName));
-
-            //add the reference to the build manager
-            Debug.WriteLine("Adding to BuildManager: '{0}'", shadowCopiedAssembly.FullName);
-            BuildManager.AddReferencedAssembly(shadowCopiedAssembly);
 
             return shadowCopiedAssembly;
         }
@@ -422,8 +406,6 @@ namespace Nop.Core.Plugins
                 else
                 {
                     //delete an existing file
-
-                    //More info: http://www.nopcommerce.com/boards/t/11511/access-error-nopplugindiscountrulesbillingcountrydll.aspx?p=4#60838
                     Debug.WriteLine("New plugin found; Deleting the old file: '{0}'", shadowCopiedPlug.Name);
                     File.Delete(shadowCopiedPlug.FullName);
                 }

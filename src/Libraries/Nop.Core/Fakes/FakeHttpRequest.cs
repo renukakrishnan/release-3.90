@@ -1,7 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Specialized;
 using System.Web;
-using System.Web.Mvc;
+
 
 namespace Nop.Core.Fakes
 {
@@ -50,7 +50,7 @@ namespace Nop.Core.Fakes
         }
 
         public FakeHttpRequest(string relativeUrl, Uri url, Uri urlReferrer)
-            : this(relativeUrl, HttpVerbs.Get.ToString("g"), url, urlReferrer, null, null, null, null)
+            : this(relativeUrl, "GET", url, urlReferrer, null, null, null, null)
         {
         }
 

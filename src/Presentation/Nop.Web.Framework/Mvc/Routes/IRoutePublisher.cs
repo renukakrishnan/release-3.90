@@ -1,4 +1,5 @@
-﻿using System.Web.Routing;
+using Microsoft.AspNetCore.Routing;
+
 
 namespace Nop.Web.Framework.Mvc.Routes
 {
@@ -11,6 +12,6 @@ namespace Nop.Web.Framework.Mvc.Routes
         /// Register routes
         /// </summary>
         /// <param name="routes">Routes</param>
-        void RegisterRoutes(RouteCollection routes);
+        void RegisterRoutes(IEndpointRouteBuilder routes);
     }
 }

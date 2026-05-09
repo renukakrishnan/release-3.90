@@ -1,36 +1,47 @@
-﻿using System.ComponentModel;
+using System;
 using System.Linq;
-using System.Web.Mvc;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+
 
 namespace Nop.Web.Framework.Mvc
 {
-    public class NopModelBinder : DefaultModelBinder
+    /// <summary>
+    /// ASP.NET Core model binder that trims string values and calls BindModel on BaseNopModel
+    /// </summary>
+    public class NopModelBinder : IModelBinder
     {
-        public override object BindModel(ControllerContext controllerContext, ModelBindingContext bindingContext)
+        private readonly IModelBinder _fallbackBinder;
+
+        public NopModelBinder(IModelBinder fallbackBinder)
         {
-            var model = base.BindModel(controllerContext, bindingContext);
-            if (model is BaseNopModel)
-            {
-                ((BaseNopModel)model).BindModel(controllerContext, bindingContext);
-            }
-            return model;
+            _fallbackBinder = fallbackBinder;
         }
 
-        protected override void SetProperty(ControllerContext controllerContext, ModelBindingContext bindingContext,
-            PropertyDescriptor propertyDescriptor, object value)
+        public async Task BindModelAsync(ModelBindingContext bindingContext)
         {
-            //check if data type of value is System.String
-            if (propertyDescriptor.PropertyType == typeof(string))
+            await _fallbackBinder.BindModelAsync(bindingContext);
+
+            if (bindingContext.Result.IsModelSet && bindingContext.Result.Model is BaseNopModel nopModel)
             {
-                //developers can mark properties to be excluded from trimming with [NoTrim] attribute
-                if (propertyDescriptor.Attributes.Cast<object>().All(a => a.GetType() != typeof (NoTrimAttribute)))
+                // Trim string properties
+                var properties = bindingContext.ModelType.GetProperties()
+                    .Where(p => p.PropertyType == typeof(string) && p.CanWrite);
+                
+                foreach (var prop in properties)
                 {
-                        var stringValue = (string)value;
-                        value = string.IsNullOrEmpty(stringValue) ? stringValue : stringValue.Trim();
+                    // Skip properties marked with [NoTrim]
+                    if (prop.GetCustomAttributes(typeof(NoTrimAttribute), true).Any())
+                        continue;
+
+                    var value = (string)prop.GetValue(nopModel);
+                    if (!string.IsNullOrEmpty(value))
+                    {
+                        prop.SetValue(nopModel, value.Trim());
+                    }
                 }
             }
-
-            base.SetProperty(controllerContext, bindingContext, propertyDescriptor, value);
         }
     }
 }

@@ -1,7 +1,9 @@
-﻿using Nop.Core.Configuration;
+using Nop.Core.Configuration;
 using Nop.Services.Configuration;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Configuration
 {

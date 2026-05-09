@@ -3,15 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text;
-using System.Web;
-using System.Web.Mvc;
-using DotNetOpenAuth.AspNet;
-using DotNetOpenAuth.AspNet.Clients;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Facebook;
+using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json.Linq;
 using Nop.Core;
 using Nop.Core.Domain.Customers;
 using Nop.Services.Authentication.External;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Plugin.ExternalAuth.Facebook.Core
 {
@@ -22,9 +25,8 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
         private readonly IExternalAuthorizer _authorizer;
         private readonly ExternalAuthenticationSettings _externalAuthenticationSettings;
         private readonly FacebookExternalAuthSettings _facebookExternalAuthSettings;
-        private readonly HttpContextBase _httpContext;
+        private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly IWebHelper _webHelper;
-        private FacebookClient _facebookApplication;
 
         #endregion
 
@@ -33,13 +35,13 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
         public FacebookProviderAuthorizer(IExternalAuthorizer authorizer,
             ExternalAuthenticationSettings externalAuthenticationSettings,
             FacebookExternalAuthSettings facebookExternalAuthSettings,
-            HttpContextBase httpContext,
+            IHttpContextAccessor httpContextAccessor,
             IWebHelper webHelper)
         {
             this._authorizer = authorizer;
             this._externalAuthenticationSettings = externalAuthenticationSettings;
             this._facebookExternalAuthSettings = facebookExternalAuthSettings;
-            this._httpContext = httpContext;
+            this._httpContextAccessor = httpContextAccessor;
             this._webHelper = webHelper;
         }
 
@@ -49,6 +51,7 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
 
         private string RequestEmailFromFacebook(string accessToken)
         {
+            // TODO: Consider replacing with HttpClient (injected via IHttpClientFactory) for better performance
             var request = WebRequest.Create("https://graph.facebook.com/me?fields=email&access_token=" + EscapeUriDataStringRfc3986(accessToken));
             using (var response = request.GetResponse())
             {
@@ -68,32 +71,44 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
 
             return string.Empty;
         }
-        private FacebookClient FacebookApplication
-        {
-            get { return _facebookApplication ?? (_facebookApplication = new FacebookClient(_facebookExternalAuthSettings.ClientKeyIdentifier, _facebookExternalAuthSettings.ClientSecret)); }
-        }
 
         private AuthorizeState VerifyAuthentication(string returnUrl)
         {
-            var authResult = this.FacebookApplication.VerifyAuthentication(_httpContext, GenerateLocalCallbackUri());
+            // TODO: Reimplement using ASP.NET Core authentication middleware.
+            // In ASP.NET Core, Facebook authentication is handled via the authentication middleware pipeline.
+            // The callback is processed by calling HttpContext.AuthenticateAsync(FacebookDefaults.AuthenticationScheme)
+            // which returns an AuthenticateResult containing the user's claims principal.
+            // Example:
+            //   var authenticateResult = await _httpContextAccessor.HttpContext.AuthenticateAsync(FacebookDefaults.AuthenticationScheme);
+            //   if (authenticateResult.Succeeded)
+            //   {
+            //       var externalIdentifier = authenticateResult.Principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            //       var email = authenticateResult.Principal.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+            //       var name = authenticateResult.Principal.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
+            //       // Build parameters and authorize...
+            //   }
 
-            if (authResult.IsSuccessful)
+            var httpContext = _httpContextAccessor.HttpContext;
+            var authenticateResult = httpContext.AuthenticateAsync(FacebookDefaults.AuthenticationScheme).GetAwaiter().GetResult();
+
+            if (authenticateResult.Succeeded)
             {
-                if (!authResult.ExtraData.ContainsKey("id"))
-                    throw new Exception("Authentication result does not contain id data");
+                var principal = authenticateResult.Principal;
+                var externalIdentifier = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                var accessToken = authenticateResult.Properties?.GetTokenValue("access_token");
 
-                if (!authResult.ExtraData.ContainsKey("accesstoken"))
-                    throw new Exception("Authentication result does not contain accesstoken data");
+                if (string.IsNullOrEmpty(externalIdentifier))
+                    throw new Exception("Authentication result does not contain id data");
 
                 var parameters = new OAuthAuthenticationParameters(Provider.SystemName)
                 {
-                    ExternalIdentifier = authResult.ProviderUserId,
-                    OAuthToken = authResult.ExtraData["accesstoken"],
-                    OAuthAccessToken = authResult.ProviderUserId,
+                    ExternalIdentifier = externalIdentifier,
+                    OAuthToken = accessToken ?? string.Empty,
+                    OAuthAccessToken = externalIdentifier,
                 };
 
                 if (_externalAuthenticationSettings.AutoRegisterEnabled)
-                    ParseClaims(authResult, parameters);
+                    ParseClaims(principal, accessToken, parameters);
 
                 var result = _authorizer.Authorize(parameters);
 
@@ -101,40 +116,40 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
             }
 
             var state = new AuthorizeState(returnUrl, OpenAuthenticationStatus.Error);
-            var error = authResult.Error != null ? authResult.Error.Message : "Unknown error";
+            var error = authenticateResult.Failure?.Message ?? "Unknown error";
             state.AddError(error);
             return state;
         }
 
-        private void ParseClaims(AuthenticationResult authenticationResult, OAuthAuthenticationParameters parameters)
+        private void ParseClaims(System.Security.Claims.ClaimsPrincipal principal, string accessToken, OAuthAuthenticationParameters parameters)
         {
             var claims = new UserClaims();
             claims.Contact = new ContactClaims();
-            if (authenticationResult.ExtraData.ContainsKey("username"))
+
+            var email = principal.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+            if (!string.IsNullOrEmpty(email))
             {
-                claims.Contact.Email = authenticationResult.ExtraData["username"];
+                claims.Contact.Email = email;
             }
-            else
+            else if (!string.IsNullOrEmpty(accessToken))
             {
-                //request email
-                claims.Contact.Email = RequestEmailFromFacebook(authenticationResult.ExtraData["accesstoken"]);
+                //request email from Facebook Graph API
+                claims.Contact.Email = RequestEmailFromFacebook(accessToken);
             }
+
             claims.Name = new NameClaims();
-            if (authenticationResult.ExtraData.ContainsKey("name"))
+            var name = principal.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
+            if (!String.IsNullOrEmpty(name))
             {
-                var name = authenticationResult.ExtraData["name"];
-                if (!String.IsNullOrEmpty(name))
+                var nameSplit = name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (nameSplit.Length >= 2)
                 {
-                    var nameSplit = name.Split(new [] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                    if (nameSplit.Length >= 2)
-                    {
-                        claims.Name.First = nameSplit[0];
-                        claims.Name.Last = nameSplit[1];
-                    }
-                    else
-                    {
-                        claims.Name.Last = nameSplit[0];
-                    }
+                    claims.Name.First = nameSplit[0];
+                    claims.Name.Last = nameSplit[1];
+                }
+                else
+                {
+                    claims.Name.Last = nameSplit[0];
                 }
             }
 
@@ -163,11 +178,6 @@ namespace Nop.Plugin.ExternalAuth.Facebook.Core
             args.Add("scope", "email");
             AppendQueryArgs(builder, args);
             return builder.Uri;
-
-            //var callBackUrl = GenerateLocalCallbackUri().AbsoluteUri;
-            //var authUrl = _webHelper.ModifyQueryString("https://www.facebook.com/dialog/oauth", "client_id=" + this._facebookExternalAuthSettings.ClientKeyIdentifier, null);
-            //authUrl = _webHelper.ModifyQueryString(authUrl, "redirect_uri=" + HttpUtility.UrlEncode(callBackUrl), null);
-            //return new Uri(authUrl);
         }
 
         private void AppendQueryArgs(UriBuilder builder, IEnumerable<KeyValuePair<string, string>> args)

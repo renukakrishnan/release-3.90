@@ -1,9 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using AutoMapper;
 using Nop.Admin.Infrastructure.Mapper;
 using Nop.Core.Infrastructure.Mapper;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Admin.Infrastructure
 {

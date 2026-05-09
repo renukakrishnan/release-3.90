@@ -1,9 +1,11 @@
-﻿using System;
-using System.Web.Mvc;
+using System;
 using Nop.Core;
 using Nop.Core.Data;
 using Nop.Core.Infrastructure;
 using Nop.Services.Customers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+
 
 namespace Nop.Web.Framework
 {
@@ -21,15 +23,11 @@ namespace Nop.Web.Framework
             if (filterContext == null || filterContext.HttpContext == null || filterContext.HttpContext.Request == null)
                 return;
 
-            //don't apply filter to child methods
-            if (filterContext.IsChildAction)
-                return;
-
-            var actionName = filterContext.ActionDescriptor.ActionName;
+            var actionName = filterContext.ActionDescriptor.DisplayName;
             if (string.IsNullOrEmpty(actionName) || actionName.Equals("ChangePassword", StringComparison.InvariantCultureIgnoreCase))
                 return;
 
-            var controllerName = filterContext.Controller.ToString();
+            var controllerName = filterContext.Controller?.ToString();
             if (string.IsNullOrEmpty(controllerName) || controllerName.Equals("Customer", StringComparison.InvariantCultureIgnoreCase))
                 return;
 
@@ -42,7 +40,9 @@ namespace Nop.Web.Framework
             //check password expiration
             if (customer.PasswordIsExpired())
             {
-                var changePasswordUrl = new UrlHelper(filterContext.RequestContext).RouteUrl("CustomerChangePassword");
+                // In ASP.NET Core, use LinkGenerator or a fixed route
+                var webHelper = EngineContext.Current.Resolve<IWebHelper>();
+                var changePasswordUrl = webHelper.GetStoreLocation() + "customer/changepassword";
                 filterContext.Result = new RedirectResult(changePasswordUrl);
             }
         }

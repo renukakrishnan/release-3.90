@@ -1,13 +1,19 @@
-using System.Data.Entity.ModelConfiguration;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Nop.Data.Mapping
 {
-    public abstract class NopEntityTypeConfiguration<T> : EntityTypeConfiguration<T> where T : class
+    /// <summary>
+    /// Base entity type configuration for EF Core.
+    /// Derived classes implement Configure(EntityTypeBuilder) to define entity mappings.
+    /// </summary>
+    public abstract class NopEntityTypeConfiguration<T> : IEntityTypeConfiguration<T> where T : class
     {
-        protected NopEntityTypeConfiguration()
-        {
-            PostInitialize();
-        }
+        /// <summary>
+        /// Configure entity mapping
+        /// </summary>
+        /// <param name="builder">Entity type builder</param>
+        public abstract void Configure(EntityTypeBuilder<T> builder);
 
         /// <summary>
         /// Developers can override this method in custom partial classes

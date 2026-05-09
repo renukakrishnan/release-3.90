@@ -1,8 +1,10 @@
-﻿using FluentValidation.TestHelper;
+using FluentValidation.TestHelper;
 using Nop.Core.Domain.Common;
 using Nop.Web.Models.Common;
 using Nop.Web.Validators.Common;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Public.Validators.Common
 {
@@ -24,9 +26,9 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.Email = null;
-            _validator.ShouldHaveValidationErrorFor(x => x.Email, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.Email);
             model.Email = "";
-            _validator.ShouldHaveValidationErrorFor(x => x.Email, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.Email);
         }
 
         [Test]
@@ -34,7 +36,7 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.Email = "adminexample.com";
-            _validator.ShouldHaveValidationErrorFor(x => x.Email, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.Email);
         }
 
         [Test]
@@ -42,7 +44,7 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.Email = "admin@example.com";
-            _validator.ShouldNotHaveValidationErrorFor(x => x.Email, model);
+            _validator.TestValidate(model).ShouldNotHaveValidationErrorFor(x => x.Email);
         }
 
         [Test]
@@ -50,9 +52,9 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.FullName = null;
-            _validator.ShouldHaveValidationErrorFor(x => x.FullName, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.FullName);
             model.FullName = "";
-            _validator.ShouldHaveValidationErrorFor(x => x.FullName, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.FullName);
         }
 
         [Test]
@@ -60,7 +62,7 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.FullName = "John Smith";
-            _validator.ShouldNotHaveValidationErrorFor(x => x.FullName, model);
+            _validator.TestValidate(model).ShouldNotHaveValidationErrorFor(x => x.FullName);
         }
 
         [Test]
@@ -68,9 +70,9 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.Enquiry = null;
-            _validator.ShouldHaveValidationErrorFor(x => x.Enquiry, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.Enquiry);
             model.Enquiry = "";
-            _validator.ShouldHaveValidationErrorFor(x => x.Enquiry, model);
+            _validator.TestValidate(model).ShouldHaveValidationErrorFor(x => x.Enquiry);
         }
 
         [Test]
@@ -78,7 +80,7 @@ namespace Nop.Web.MVC.Tests.Public.Validators.Common
         {
             var model = new ContactVendorModel();
             model.Enquiry = "please call me back";
-            _validator.ShouldNotHaveValidationErrorFor(x => x.Enquiry, model);
+            _validator.TestValidate(model).ShouldNotHaveValidationErrorFor(x => x.Enquiry);
         }
     }
 }

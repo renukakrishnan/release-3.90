@@ -1,5 +1,10 @@
-﻿using System.Collections.Generic;
-using System.Web.Mvc;
+using System.Collections.Generic;
+using Microsoft.AspNetCore.Mvc;
+
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+
+using Microsoft.AspNetCore.Html;
+
 
 namespace Nop.Web.Framework.Events
 {
@@ -12,11 +17,11 @@ namespace Nop.Web.Framework.Events
         {
             this.Helper = helper;
             this.TabStripName = tabStripName;
-            this.BlocksToRender = new List<MvcHtmlString>();
+            this.BlocksToRender = new List<HtmlString>();
         }
 
         public HtmlHelper Helper { get; private set; }
         public string TabStripName { get; private set; }
-        public IList<MvcHtmlString> BlocksToRender { get; set; }
+        public IList<HtmlString> BlocksToRender { get; set; }
     }
 }

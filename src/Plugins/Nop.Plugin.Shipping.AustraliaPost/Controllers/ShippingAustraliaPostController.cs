@@ -1,8 +1,9 @@
-﻿using System.Web.Mvc;
 using Nop.Plugin.Shipping.AustraliaPost.Models;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Web.Framework.Controllers;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Plugin.Shipping.AustraliaPost.Controllers
 {
@@ -22,7 +23,7 @@ namespace Nop.Plugin.Shipping.AustraliaPost.Controllers
             this._localizationService = localizationService;
         }
 
-        [ChildActionOnly]
+        [HttpGet]
         public ActionResult Configure()
         {
             var model = new AustraliaPostShippingModel();
@@ -33,7 +34,6 @@ namespace Nop.Plugin.Shipping.AustraliaPost.Controllers
         }
 
         [HttpPost]
-        [ChildActionOnly]
         public ActionResult Configure(AustraliaPostShippingModel model)
         {
             if (!ModelState.IsValid)

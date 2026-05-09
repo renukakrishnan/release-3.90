@@ -1,6 +1,8 @@
-﻿using Nop.Services.Payments;
+using Nop.Services.Payments;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Payments
 {

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Data.Entity;
-using System.Data.Entity.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Nop.Core;
 using Nop.Data;
 using Nop.Plugin.Feed.GoogleShopping.Domain;
@@ -11,41 +10,29 @@ namespace Nop.Plugin.Feed.GoogleShopping.Data
     /// <summary>
     /// Object context
     /// </summary>
-    public class GoogleProductObjectContext : DbContext, IDbContext
+    public class GoogleProductObjectContext : IDbContext
     {
         #region Ctor
 
-        public GoogleProductObjectContext(string nameOrConnectionString)
-            : base(nameOrConnectionString)
+        public GoogleProductObjectContext()
         {
-            //((IObjectContextAdapter) this).ObjectContext.ContextOptions.LazyLoadingEnabled = true;
-        }
-
-        #endregion
-
-        #region Utilities
-
-        protected override void OnModelCreating(DbModelBuilder modelBuilder)
-        {
-            modelBuilder.Configurations.Add(new GoogleProductRecordMap());
-
-            //disable EdmMetadata generation
-            //modelBuilder.Conventions.Remove<IncludeMetadataConvention>();
-         base.OnModelCreating(modelBuilder);
         }
 
         #endregion
 
         #region Methods
 
-        public string CreateDatabaseScript()
+        public DbSet<TEntity> Set<TEntity>() where TEntity : BaseEntity
         {
-            return ((IObjectContextAdapter)this).ObjectContext.CreateDatabaseScript();
+            throw new NotImplementedException();
         }
 
-        public new IDbSet<TEntity> Set<TEntity>() where TEntity : BaseEntity
+        /// <summary>
+        /// Save changes
+        /// </summary>
+        public int SaveChanges()
         {
-            return base.Set<TEntity>();
+            throw new NotImplementedException();
         }
 
         /// <summary>
@@ -54,9 +41,7 @@ namespace Nop.Plugin.Feed.GoogleShopping.Data
         public void Install()
         {
             //create the table
-            var dbScript = CreateDatabaseScript();
-            Database.ExecuteSqlCommand(dbScript);
-            SaveChanges();
+            this.ExecuteSqlCommand("CREATE TABLE [GoogleProduct] ([Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY, [ProductId] INT NOT NULL, [Taxonomy] NVARCHAR(MAX) NULL, [CustomGoods] BIT NOT NULL, [Gender] NVARCHAR(MAX) NULL, [AgeGroup] NVARCHAR(MAX) NULL, [Color] NVARCHAR(MAX) NULL, [Size] NVARCHAR(MAX) NULL, [Material] NVARCHAR(MAX) NULL, [Pattern] NVARCHAR(MAX) NULL, [ItemGroupId] NVARCHAR(MAX) NULL)");
         }
 
         /// <summary>
@@ -65,9 +50,11 @@ namespace Nop.Plugin.Feed.GoogleShopping.Data
         public void Uninstall()
         {
             //drop the table
-            var tableName = this.GetTableName<GoogleProductRecord>();
-            //var tableName = "GoogleProduct";
-            this.DropPluginTable(tableName);
+            var dropSql = @"IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'GoogleProduct')
+BEGIN
+    DROP TABLE [GoogleProduct]
+END";
+            this.ExecuteSqlCommand(dropSql);
         }
 
         /// <summary>
@@ -113,45 +100,18 @@ namespace Nop.Plugin.Feed.GoogleShopping.Data
         /// <param name="entity">Entity</param>
         public void Detach(object entity)
         {
-            if (entity == null)
-                throw new ArgumentNullException("entity");
-
-            ((IObjectContextAdapter)this).ObjectContext.Detach(entity);
+            throw new NotImplementedException();
         }
-
-        #endregion
-
-        #region Properties
 
         /// <summary>
         /// Gets or sets a value indicating whether proxy creation setting is enabled (used in EF)
         /// </summary>
-        public virtual bool ProxyCreationEnabled
-        {
-            get
-            {
-                return this.Configuration.ProxyCreationEnabled;
-            }
-            set
-            {
-                this.Configuration.ProxyCreationEnabled = value;
-            }
-        }
+        public bool ProxyCreationEnabled { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether auto detect changes setting is enabled (used in EF)
         /// </summary>
-        public virtual bool AutoDetectChangesEnabled
-        {
-            get
-            {
-                return this.Configuration.AutoDetectChangesEnabled;
-            }
-            set
-            {
-                this.Configuration.AutoDetectChangesEnabled = value;
-            }
-        }
+        public bool AutoDetectChangesEnabled { get; set; }
 
         #endregion
     }

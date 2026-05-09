@@ -1,14 +1,12 @@
-﻿using System.Collections.Generic;
-using System.Web.Mvc;
-using FluentValidation.Attributes;
-using Nop.Admin.Validators.Orders;
+using System.Collections.Generic;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Localization;
 using Nop.Web.Framework.Mvc;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Admin.Models.Orders
 {
-    [Validator(typeof(CheckoutAttributeValueValidator))]
     public partial class CheckoutAttributeValueModel : BaseNopEntityModel, ILocalizedModel<CheckoutAttributeValueLocalizedModel>
     {
         public CheckoutAttributeValueModel()
@@ -19,11 +17,9 @@ namespace Nop.Admin.Models.Orders
         public int CheckoutAttributeId { get; set; }
 
         [NopResourceDisplayName("Admin.Catalog.Attributes.CheckoutAttributes.Values.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
 
         [NopResourceDisplayName("Admin.Catalog.Attributes.CheckoutAttributes.Values.Fields.ColorSquaresRgb")]
-        [AllowHtml]
         public string ColorSquaresRgb { get; set; }
         public bool DisplayColorSquaresRgb { get; set; }
 
@@ -50,7 +46,6 @@ namespace Nop.Admin.Models.Orders
         public int LanguageId { get; set; }
 
         [NopResourceDisplayName("Admin.Catalog.Attributes.CheckoutAttributes.Values.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
     }
 }

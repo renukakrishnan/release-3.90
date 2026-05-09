@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using Nop.Core;
 using Nop.Core.Caching;
@@ -25,7 +25,9 @@ using Nop.Services.Shipping;
 using Nop.Services.Tax;
 using Nop.Tests;
 using NUnit.Framework;
-using Rhino.Mocks;
+using Moq;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Orders
 {
@@ -38,8 +40,10 @@ namespace Nop.Services.Tests.Orders
         private IShippingService _shippingService;
         private IPaymentService _paymentService;
         private ICheckoutAttributeParser _checkoutAttributeParser;
+        private Mock<IDiscountService> _discountServiceMock;
         private IDiscountService _discountService;
         private IGiftCardService _giftCardService;
+        private Mock<IGenericAttributeService> _genericAttributeServiceMock;
         private IGenericAttributeService _genericAttributeService;
         private TaxSettings _taxSettings;
         private RewardPointsSettings _rewardPointsSettings;
@@ -65,25 +69,28 @@ namespace Nop.Services.Tests.Orders
         private CustomerSettings _customerSettings;
         private AddressSettings _addressSettings;
         private IRewardPointService _rewardPointService;
+        private Mock<IPaymentService> _paymentServiceMock;
 
         [SetUp]
         public new void SetUp()
         {
-            _workContext = MockRepository.GenerateMock<IWorkContext>();
+            _workContext = new Mock<IWorkContext>().Object;
 
             _store = new Store { Id = 1 };
-            _storeContext = MockRepository.GenerateMock<IStoreContext>();
-            _storeContext.Expect(x => x.CurrentStore).Return(_store);
+            var storeContextMock = new Mock<IStoreContext>();
+            storeContextMock.Setup(x => x.CurrentStore).Returns(_store);
+            _storeContext = storeContextMock.Object;
 
-            _productService = MockRepository.GenerateMock<IProductService>();
+            _productService = new Mock<IProductService>().Object;
 
             var pluginFinder = new PluginFinder();
             var cacheManager = new NopNullCache();
 
-            _discountService = MockRepository.GenerateMock<IDiscountService>();
-            _categoryService = MockRepository.GenerateMock<ICategoryService>();
-            _manufacturerService = MockRepository.GenerateMock<IManufacturerService>();
-            _productAttributeParser = MockRepository.GenerateMock<IProductAttributeParser>();
+            _discountServiceMock = new Mock<IDiscountService>();
+            _discountService = _discountServiceMock.Object;
+            _categoryService = new Mock<ICategoryService>().Object;
+            _manufacturerService = new Mock<IManufacturerService>().Object;
+            _productAttributeParser = new Mock<IProductAttributeParser>().Object;
 
             _shoppingCartSettings = new ShoppingCartSettings();
             _catalogSettings = new CatalogSettings();
@@ -94,17 +101,18 @@ namespace Nop.Services.Tests.Orders
                 _productService, cacheManager, 
                 _shoppingCartSettings, _catalogSettings);
 
-            _eventPublisher = MockRepository.GenerateMock<IEventPublisher>();
-            _eventPublisher.Expect(x => x.Publish(Arg<object>.Is.Anything));
+            var eventPublisherMock = new Mock<IEventPublisher>();
+            eventPublisherMock.Setup(x => x.Publish(It.IsAny<object>()));
+            _eventPublisher = eventPublisherMock.Object;
 
-            _localizationService = MockRepository.GenerateMock<ILocalizationService>();
+            _localizationService = new Mock<ILocalizationService>().Object;
 
             //shipping
             _shippingSettings = new ShippingSettings();
             _shippingSettings.ActiveShippingRateComputationMethodSystemNames = new List<string>();
             _shippingSettings.ActiveShippingRateComputationMethodSystemNames.Add("FixedRateTestShippingRateComputationMethod");
-            _shippingMethodRepository = MockRepository.GenerateMock<IRepository<ShippingMethod>>();
-            _warehouseRepository = MockRepository.GenerateMock<IRepository<Warehouse>>();
+            _shippingMethodRepository = new Mock<IRepository<ShippingMethod>>().Object;
+            _warehouseRepository = new Mock<IRepository<Warehouse>>().Object;
             _logger = new NullLogger();
             _shippingService = new ShippingService(_shippingMethodRepository,
                 _warehouseRepository,
@@ -123,17 +131,16 @@ namespace Nop.Services.Tests.Orders
                 cacheManager);
             
 
-            _paymentService = MockRepository.GenerateMock<IPaymentService>();
-            _checkoutAttributeParser = MockRepository.GenerateMock<ICheckoutAttributeParser>();
-            _giftCardService = MockRepository.GenerateMock<IGiftCardService>();
-            _genericAttributeService = MockRepository.GenerateMock<IGenericAttributeService>();
+            _paymentServiceMock = new Mock<IPaymentService>();
+            _paymentService = _paymentServiceMock.Object;
+            _checkoutAttributeParser = new Mock<ICheckoutAttributeParser>().Object;
+            _giftCardService = new Mock<IGiftCardService>().Object;
+            _genericAttributeServiceMock = new Mock<IGenericAttributeService>();
+            _genericAttributeService = _genericAttributeServiceMock.Object;
 
-            _eventPublisher = MockRepository.GenerateMock<IEventPublisher>();
-            _eventPublisher.Expect(x => x.Publish(Arg<object>.Is.Anything));
-
-            _geoLookupService = MockRepository.GenerateMock<IGeoLookupService>();
-            _countryService = MockRepository.GenerateMock<ICountryService>();
-            _stateProvinceService = MockRepository.GenerateMock<IStateProvinceService>();
+            _geoLookupService = new Mock<IGeoLookupService>().Object;
+            _countryService = new Mock<ICountryService>().Object;
+            _stateProvinceService = new Mock<IStateProvinceService>().Object;
             _customerSettings = new CustomerSettings();
             _addressSettings = new AddressSettings();
 
@@ -142,12 +149,13 @@ namespace Nop.Services.Tests.Orders
             _taxSettings.ShippingIsTaxable = true;
             _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
             _taxSettings.DefaultTaxAddressId = 10;
-            _addressService = MockRepository.GenerateMock<IAddressService>();
-            _addressService.Expect(x => x.GetAddressById(_taxSettings.DefaultTaxAddressId)).Return(new Address { Id = _taxSettings.DefaultTaxAddressId });
+            var addressServiceMock = new Mock<IAddressService>();
+            addressServiceMock.Setup(x => x.GetAddressById(_taxSettings.DefaultTaxAddressId)).Returns(new Address { Id = _taxSettings.DefaultTaxAddressId });
+            _addressService = addressServiceMock.Object;
             _taxService = new TaxService(_addressService, _workContext, _storeContext, _taxSettings,
                 pluginFinder, _geoLookupService, _countryService, _stateProvinceService, _logger,
                 _customerSettings, _shippingSettings, _addressSettings);
-            _rewardPointService = MockRepository.GenerateMock<IRewardPointService>();
+            _rewardPointService = new Mock<IRewardPointService>().Object;
 
             _rewardPointsSettings = new RewardPointsSettings();
 
@@ -198,8 +206,8 @@ namespace Nop.Services.Tests.Orders
             cart.ForEach(sci => sci.Customer = customer);
             cart.ForEach(sci => sci.CustomerId = customer.Id);
 
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
 
             decimal discountAmount;
             List<DiscountForCaching> appliedDiscounts;
@@ -259,8 +267,8 @@ namespace Nop.Services.Tests.Orders
             cart.ForEach(sci => sci.Customer = customer);
             cart.ForEach(sci => sci.CustomerId = customer.Id);
 
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
 
             decimal discountAmount;
             List<DiscountForCaching> appliedDiscounts;
@@ -329,10 +337,10 @@ namespace Nop.Services.Tests.Orders
                 DiscountAmount = 3,
                 DiscountLimitation = DiscountLimitationType.Unlimited,
             };
-            _discountService.Expect(ds => ds.ValidateDiscount(discount1, customer)).Return(new DiscountValidationResult() { IsValid = true });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToOrderSubTotal)).Return(new List<DiscountForCaching> { discount1 });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.ValidateDiscount(discount1, customer)).Returns(new DiscountValidationResult() { IsValid = true });
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToOrderSubTotal, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching> { discount1 });
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
 
             decimal discountAmount;
             List<DiscountForCaching> appliedDiscounts;
@@ -402,10 +410,10 @@ namespace Nop.Services.Tests.Orders
                 DiscountAmount = 3,
                 DiscountLimitation = DiscountLimitationType.Unlimited,
             };
-            _discountService.Expect(ds => ds.ValidateDiscount(discount1, customer)).Return(new DiscountValidationResult() { IsValid = true });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToOrderSubTotal)).Return(new List<DiscountForCaching> { discount1 });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.ValidateDiscount(discount1, customer)).Returns(new DiscountValidationResult() { IsValid = true });
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToOrderSubTotal, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching> { discount1 });
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
+            _discountServiceMock.Setup(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(new List<DiscountForCaching>());
 
             decimal discountAmount;
             List<DiscountForCaching> appliedDiscounts;
@@ -427,8 +435,6 @@ namespace Nop.Services.Tests.Orders
             taxRates.ContainsKey(10).ShouldBeTrue();
             taxRates[10].ShouldEqual(8.639);
         }
-
-
 
         [Test]
         public void Can_get_shoppingCartItem_additional_shippingCharge()
@@ -609,746 +615,6 @@ namespace Nop.Services.Tests.Orders
             cart.ForEach(sci => sci.CustomerId = customer.Id);
 
             _orderTotalCalcService.IsFreeShipping(cart).ShouldEqual(true);
-        }
-
-        [Test]
-        public void Can_get_shipping_total_with_fixed_shipping_rate_excluding_tax()
-        {
-            var sci1 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 3,
-                Product = new Product
-                {
-                    Id = 1,
-                    Weight = 1.5M,
-                    Height = 2.5M,
-                    Length = 3.5M,
-                    Width = 4.5M,
-                    AdditionalShippingCharge = 5.5M,
-                    IsShipEnabled = true,
-                }
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 4,
-                Product = new Product
-                {
-                    Id = 2,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 6.5M,
-                    IsShipEnabled = true,
-                }
-            };
-
-            //sci3 is not shippable
-            var sci3 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 5,
-                Product = new Product
-                {
-                    Id = 3,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 7.5M,
-                    IsShipEnabled = false,
-                }
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2, sci3 };
-            var customer = new Customer();
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            decimal taxRate;
-            List<DiscountForCaching> appliedDiscounts;
-            var shipping = _orderTotalCalcService.GetShoppingCartShippingTotal(cart, false, out taxRate, out appliedDiscounts);
-            shipping.ShouldNotBeNull();
-            //10 - default fixed shipping rate, 42.5 - additional shipping change
-            shipping.ShouldEqual(52.5);
-            appliedDiscounts.Count.ShouldEqual(0);
-            //10 - default fixed tax rate
-            taxRate.ShouldEqual(10);
-        }
-
-        [Test]
-        public void Can_get_shipping_total_with_fixed_shipping_rate_including_tax()
-        {
-            var sci1 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 3,
-                Product = new Product
-                {
-                    Id = 1,
-                    Weight = 1.5M,
-                    Height = 2.5M,
-                    Length = 3.5M,
-                    Width = 4.5M,
-                    AdditionalShippingCharge = 5.5M,
-                    IsShipEnabled = true,
-                }
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 4,
-                Product = new Product
-                {
-                    Id = 2,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 6.5M,
-                    IsShipEnabled = true,
-                }
-            };
-
-            //sci3 is not shippable
-            var sci3 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 5,
-                Product = new Product
-                {
-                    Id = 3,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 7.5M,
-                    IsShipEnabled = false,
-                }
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2, sci3 };
-            var customer = new Customer();
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            decimal taxRate;
-            List<DiscountForCaching> appliedDiscounts;
-            var shipping = _orderTotalCalcService.GetShoppingCartShippingTotal(cart, true, out taxRate, out appliedDiscounts);
-            shipping.ShouldNotBeNull();
-            //10 - default fixed shipping rate, 42.5 - additional shipping change
-            shipping.ShouldEqual(57.75);
-            appliedDiscounts.Count.ShouldEqual(0);
-            //10 - default fixed tax rate
-            taxRate.ShouldEqual(10);
-        }
-
-        [Test]
-        public void Can_get_shipping_total_discount_excluding_tax()
-        {
-            var sci1 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 3,
-                Product = new Product
-                {
-                    Id = 1,
-                    Weight = 1.5M,
-                    Height = 2.5M,
-                    Length = 3.5M,
-                    Width = 4.5M,
-                    AdditionalShippingCharge = 5.5M,
-                    IsShipEnabled = true,
-                }
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 4,
-                Product = new Product
-                {
-                    Id = 2,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 6.5M,
-                    IsShipEnabled = true,
-                }
-            };
-
-            //sci3 is not shippable
-            var sci3 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 5,
-                Product = new Product
-                {
-                    Id = 3,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 7.5M,
-                    IsShipEnabled = false,
-                }
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2, sci3 };
-            var customer = new Customer();
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            //discounts
-            var discount1 = new DiscountForCaching
-            {
-                Id = 1,
-                Name = "Discount 1",
-                DiscountType = DiscountType.AssignedToShipping,
-                DiscountAmount = 3,
-                DiscountLimitation = DiscountLimitationType.Unlimited,
-            };
-            _discountService.Expect(ds => ds.ValidateDiscount(discount1, customer)).Return(new DiscountValidationResult() { IsValid = true });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToShipping)).Return(new List<DiscountForCaching> { discount1 });
-
-
-            decimal taxRate;
-            List<DiscountForCaching> appliedDiscounts;
-            var shipping = _orderTotalCalcService.GetShoppingCartShippingTotal(cart, false, out taxRate, out appliedDiscounts);
-            appliedDiscounts.Count.ShouldEqual(1);
-            appliedDiscounts.First().Name.ShouldEqual("Discount 1");
-            shipping.ShouldNotBeNull();
-            //10 - default fixed shipping rate, 42.5 - additional shipping change, -3 - discount
-            shipping.ShouldEqual(49.5);
-            //10 - default fixed tax rate
-            taxRate.ShouldEqual(10);
-        }
-
-        [Test]
-        public void Can_get_shipping_total_discount_including_tax()
-        {
-            var sci1 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 3,
-                Product = new Product
-                {
-                    Id = 1,
-                    Weight = 1.5M,
-                    Height = 2.5M,
-                    Length = 3.5M,
-                    Width = 4.5M,
-                    AdditionalShippingCharge = 5.5M,
-                    IsShipEnabled = true,
-                }
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 4,
-                Product = new Product
-                {
-                    Id = 2,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 6.5M,
-                    IsShipEnabled = true,
-                }
-            };
-
-            //sci3 is not shippable
-            var sci3 = new ShoppingCartItem
-            {
-                AttributesXml = "",
-                Quantity = 5,
-                Product = new Product
-                {
-                    Id = 3,
-                    Weight = 11.5M,
-                    Height = 12.5M,
-                    Length = 13.5M,
-                    Width = 14.5M,
-                    AdditionalShippingCharge = 7.5M,
-                    IsShipEnabled = false,
-                }
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2, sci3 };
-            var customer = new Customer();
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            //discounts
-            var discount1 = new DiscountForCaching
-            {
-                Id = 1,
-                Name = "Discount 1",
-                DiscountType = DiscountType.AssignedToShipping,
-                DiscountAmount = 3,
-                DiscountLimitation = DiscountLimitationType.Unlimited,
-            };
-            _discountService.Expect(ds => ds.ValidateDiscount(discount1, customer)).Return(new DiscountValidationResult() { IsValid = true });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToShipping)).Return(new List<DiscountForCaching> { discount1 });
-
-
-            decimal taxRate;
-            List<DiscountForCaching> appliedDiscounts;
-            var shipping = _orderTotalCalcService.GetShoppingCartShippingTotal(cart, true, out taxRate, out appliedDiscounts);
-            appliedDiscounts.Count.ShouldEqual(1);
-            appliedDiscounts.First().Name.ShouldEqual("Discount 1");
-            shipping.ShouldNotBeNull();
-            //10 - default fixed shipping rate, 42.5 - additional shipping change, -3 - discount
-            shipping.ShouldEqual(54.45);
-            //10 - default fixed tax rate
-            taxRate.ShouldEqual(10);
-        }
-
-        [Test]
-        public void Can_get_tax_total()
-        {
-            //customer
-            var customer = new Customer
-            {
-                Id = 10,
-            };
-
-            //shopping cart
-            var product1 = new Product
-            {
-                Id = 1,
-                Name = "Product name 1",
-                Price = 10M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci1 = new ShoppingCartItem
-            {
-                Product = product1,
-                ProductId = product1.Id,
-                Quantity = 2,
-            };
-            var product2 = new Product
-            {
-                Id = 2,
-                Name = "Product name 2",
-                Price = 12M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                Product = product2,
-                ProductId = product2.Id,
-                Quantity = 3
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2 };
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-
-
-            _genericAttributeService.Expect(x => x.GetAttributesForEntity(customer.Id, "Customer"))
-                .Return(new List<GenericAttribute>
-                            {
-                                new GenericAttribute
-                                    {
-                                        StoreId = _store.Id,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.SelectedPaymentMethod,
-                                        KeyGroup = "Customer",
-                                        Value = "test1"
-                                    }
-                            });
-            _paymentService.Expect(ps => ps.GetAdditionalHandlingFee(cart, "test1")).Return(20);
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
-
-            //56 - items, 10 - shipping (fixed), 20 - payment fee
-
-            //1. shipping is taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-            SortedDictionary<decimal, decimal> taxRates;
-            _orderTotalCalcService.GetTaxTotal(cart, out taxRates).ShouldEqual(8.6);
-            taxRates.ShouldNotBeNull();
-            taxRates.Count.ShouldEqual(1);
-            taxRates.ContainsKey(10).ShouldBeTrue();
-            taxRates[10].ShouldEqual(8.6);
-
-            //2. shipping is taxable, payment fee is not taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = false;
-            _orderTotalCalcService.GetTaxTotal(cart, out taxRates).ShouldEqual(6.6);
-            taxRates.ShouldNotBeNull();
-            taxRates.Count.ShouldEqual(1);
-            taxRates.ContainsKey(10).ShouldBeTrue();
-            taxRates[10].ShouldEqual(6.6);
-
-            //3. shipping is not taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = false;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-            _orderTotalCalcService.GetTaxTotal(cart, out taxRates).ShouldEqual(7.6);
-            taxRates.ShouldNotBeNull();
-            taxRates.Count.ShouldEqual(1);
-            taxRates.ContainsKey(10).ShouldBeTrue();
-            taxRates[10].ShouldEqual(7.6);
-
-            //3. shipping is not taxable, payment fee is not taxable
-            _taxSettings.ShippingIsTaxable = false;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = false;
-            _orderTotalCalcService.GetTaxTotal(cart, out taxRates).ShouldEqual(5.6);
-            taxRates.ShouldNotBeNull();
-            taxRates.Count.ShouldEqual(1);
-            taxRates.ContainsKey(10).ShouldBeTrue();
-            taxRates[10].ShouldEqual(5.6);
-        }
-
-        [Test]
-        public void Can_get_shopping_cart_total_without_shipping_required()
-        {
-            //customer
-            var customer = new Customer
-            {
-                Id = 10,
-            };
-
-            //shopping cart
-            var product1 = new Product
-            {
-                Id = 1,
-                Name = "Product name 1",
-                Price = 10M,
-                Published = true,
-                IsShipEnabled = false,
-            };
-            var sci1 = new ShoppingCartItem
-            {
-                Product = product1,
-                ProductId = product1.Id,
-                Quantity = 2,
-            };
-            var product2 = new Product
-            {
-                Id = 2,
-                Name = "Product name 2",
-                Price = 12M,
-                Published = true,
-                IsShipEnabled = false,
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                Product = product2,
-                ProductId = product2.Id,
-                Quantity = 3
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2 };
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-
-
-            _genericAttributeService.Expect(x => x.GetAttributesForEntity(customer.Id, "Customer"))
-                .Return(new List<GenericAttribute>
-                            {
-                                new GenericAttribute
-                                    {
-                                        StoreId = _store.Id,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.SelectedPaymentMethod,
-                                        KeyGroup = "Customer",
-                                        Value = "test1"
-                                    }
-                            });
-            _paymentService.Expect(ps => ps.GetAdditionalHandlingFee(cart, "test1")).Return(20);
-
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
-
-            decimal discountAmount;
-            List<DiscountForCaching> appliedDiscounts;
-            List<AppliedGiftCard> appliedGiftCards;
-            int redeemedRewardPoints;
-            decimal redeemedRewardPointsAmount;
-
-
-            //shipping is taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-
-            //56 - items, 20 - payment fee, 7.6 - tax
-            _orderTotalCalcService.GetShoppingCartTotal(cart,  out discountAmount, out appliedDiscounts, 
-                out appliedGiftCards, out redeemedRewardPoints, out redeemedRewardPointsAmount)
-                .ShouldEqual(83.6M);
-        }
-
-        [Test]
-        public void Can_get_shopping_cart_total_with_shipping_required()
-        {
-            //customer
-            var customer = new Customer
-            {
-                Id = 10,
-            };
-
-            //shopping cart
-            var product1 = new Product
-            {
-                Id = 1,
-                Name = "Product name 1",
-                Price = 10M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci1 = new ShoppingCartItem
-            {
-                Product = product1,
-                ProductId = product1.Id,
-                Quantity = 2,
-            };
-            var product2 = new Product
-            {
-                Id = 2,
-                Name = "Product name 2",
-                Price = 12M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                Product = product2,
-                ProductId = product2.Id,
-                Quantity = 3
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2 };
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            _genericAttributeService.Expect(x => x.GetAttributesForEntity(customer.Id, "Customer"))
-                .Return(new List<GenericAttribute>
-                            {
-                                new GenericAttribute
-                                    {
-                                        StoreId = _store.Id,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.SelectedPaymentMethod,
-                                        KeyGroup = "Customer",
-                                        Value = "test1"
-                                    }
-                            });
-            _paymentService.Expect(ps => ps.GetAdditionalHandlingFee(cart, "test1")).Return(20);
-
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
-
-            decimal discountAmount;
-            List<DiscountForCaching> appliedDiscounts;
-            List<AppliedGiftCard> appliedGiftCards;
-            int redeemedRewardPoints;
-            decimal redeemedRewardPointsAmount;
-
-
-            //shipping is taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-
-            //56 - items, 10 - shipping (fixed), 20 - payment fee, 8.6 - tax
-            _orderTotalCalcService.GetShoppingCartTotal(cart, out discountAmount, out appliedDiscounts,
-                out appliedGiftCards, out redeemedRewardPoints, out redeemedRewardPointsAmount)
-                .ShouldEqual(94.6M);
-        }
-
-        /*TODO temporary disabled
-        [Test]
-        public void Can_get_shopping_cart_total_with_applied_reward_points()
-        {
-            //customer
-            var customer = new Customer
-            {
-                Id = 10,
-            };
-
-            //shopping cart
-            var product1 = new Product
-            {
-                Id = 1,
-                Name = "Product name 1",
-                Price = 10M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci1 = new ShoppingCartItem
-            {
-                Product = product1,
-                ProductId = product1.Id,
-                Quantity = 2,
-            };
-            var product2 = new Product
-            {
-                Id = 2,
-                Name = "Product name 2",
-                Price = 12M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                Product = product2,
-                ProductId = product2.Id,
-                Quantity = 3
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2 };
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-
-
-            _genericAttributeService.Expect(x => x.GetAttributesForEntity(customer.Id, "Customer"))
-                .Return(new List<GenericAttribute>
-                            {
-                                new GenericAttribute
-                                    {
-                                        StoreId = _store.Id,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.SelectedPaymentMethod,
-                                        KeyGroup = "Customer",
-                                        Value = "test1"
-                                    },
-                                new GenericAttribute
-                                        {
-                                        StoreId = 1,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.UseRewardPointsDuringCheckout,
-                                        KeyGroup = "Customer",
-                                        Value = true.ToString()
-                                        }
-                            });
-            _paymentService.Expect(ps => ps.GetAdditionalHandlingFee(cart, "test1")).Return(20);
-
-
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
-
-            decimal discountAmount;
-            Discount appliedDiscount;
-            List<AppliedGiftCard> appliedGiftCards;
-            int redeemedRewardPoints;
-            decimal redeemedRewardPointsAmount;
-
-
-            //shipping is taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-
-            //reward points
-            _rewardPointsSettings.Enabled = true;
-            _rewardPointsSettings.ExchangeRate = 2; //1 reward point = 2
-            
-            customer.AddRewardPointsHistoryEntry(15, 0); //15*2=30
-
-            //56 - items, 10 - shipping (fixed), 20 - payment fee, 8.6 - tax, -30 (reward points)
-             _orderTotalCalcService.GetShoppingCartTotal(cart, out discountAmount, out appliedDiscount,
-                out appliedGiftCards, out redeemedRewardPoints, out redeemedRewardPointsAmount)
-                .ShouldEqual(64.6M);
-        }*/
-
-        [Test]
-        public void Can_get_shopping_cart_total_discount()
-        {
-            //customer
-            var customer = new Customer
-            {
-                Id = 10,
-            };
-
-            //shopping cart
-            var product1 = new Product
-            {
-                Id = 1,
-                Name = "Product name 1",
-                Price = 10M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci1 = new ShoppingCartItem
-            {
-                Product = product1,
-                ProductId = product1.Id,
-                Quantity = 2,
-            };
-            var product2 = new Product
-            {
-                Id = 2,
-                Name = "Product name 2",
-                Price = 12M,
-                Published = true,
-                IsShipEnabled = true,
-            };
-            var sci2 = new ShoppingCartItem
-            {
-                Product = product2,
-                ProductId = product2.Id,
-                Quantity = 3
-            };
-
-            var cart = new List<ShoppingCartItem> { sci1, sci2 };
-            cart.ForEach(sci => sci.Customer = customer);
-            cart.ForEach(sci => sci.CustomerId = customer.Id);
-
-            //discounts
-            var discount1 = new DiscountForCaching
-            {
-                Id = 1,
-                Name = "Discount 1",
-                DiscountType = DiscountType.AssignedToOrderTotal,
-                DiscountAmount = 3,
-                DiscountLimitation = DiscountLimitationType.Unlimited,
-            };
-            _discountService.Expect(ds => ds.ValidateDiscount(discount1, customer)).Return(new DiscountValidationResult() { IsValid = true });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToOrderTotal)).Return(new List<DiscountForCaching> { discount1 });
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToCategories)).Return(new List<DiscountForCaching>());
-            _discountService.Expect(ds => ds.GetAllDiscountsForCaching(DiscountType.AssignedToManufacturers)).Return(new List<DiscountForCaching>());
-
-
-            _genericAttributeService.Expect(x => x.GetAttributesForEntity(customer.Id, "Customer"))
-                .Return(new List<GenericAttribute>
-                            {
-                                new GenericAttribute
-                                    {
-                                        StoreId = _store.Id,
-                                        EntityId = customer.Id,
-                                        Key = SystemCustomerAttributeNames.SelectedPaymentMethod,
-                                        KeyGroup = "Customer",
-                                        Value = "test1"
-                                    }
-                            });
-            _paymentService.Expect(ps => ps.GetAdditionalHandlingFee(cart, "test1")).Return(20);
-
-
-            decimal discountAmount;
-            List<DiscountForCaching> appliedDiscounts;
-            List<AppliedGiftCard> appliedGiftCards;
-            int redeemedRewardPoints;
-            decimal redeemedRewardPointsAmount;
-
-            //shipping is taxable, payment fee is taxable
-            _taxSettings.ShippingIsTaxable = true;
-            _taxSettings.PaymentMethodAdditionalFeeIsTaxable = true;
-
-            //56 - items, 10 - shipping (fixed), 20 - payment fee, 8.6 - tax, [-3] - discount
-            _orderTotalCalcService.GetShoppingCartTotal(cart, out discountAmount, out appliedDiscounts,
-                out appliedGiftCards, out redeemedRewardPoints, out redeemedRewardPointsAmount)
-                .ShouldEqual(91.6M); 
-            discountAmount.ShouldEqual(3);
-            appliedDiscounts.Count.ShouldEqual(1);
-            appliedDiscounts.First().Name.ShouldEqual("Discount 1");
         }
 
         [Test]

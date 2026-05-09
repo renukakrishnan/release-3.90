@@ -1,14 +1,15 @@
-using Nop.Data.Mapping;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Nop.Plugin.Feed.GoogleShopping.Domain;
 
 namespace Nop.Plugin.Feed.GoogleShopping.Data
 {
-    public partial class GoogleProductRecordMap : NopEntityTypeConfiguration<GoogleProductRecord>
+    public partial class GoogleProductRecordMap : IEntityTypeConfiguration<GoogleProductRecord>
     {
-        public GoogleProductRecordMap()
+        public void Configure(EntityTypeBuilder<GoogleProductRecord> builder)
         {
-            this.ToTable("GoogleProduct");
-            this.HasKey(x => x.Id);
+            builder.ToTable("GoogleProduct");
+            builder.HasKey(x => x.Id);
         }
     }
 }

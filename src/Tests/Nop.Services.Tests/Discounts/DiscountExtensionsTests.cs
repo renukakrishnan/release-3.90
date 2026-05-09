@@ -1,8 +1,10 @@
-﻿using System;
+using System;
 using Nop.Core.Domain.Discounts;
 using Nop.Services.Discounts;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Discounts
 {

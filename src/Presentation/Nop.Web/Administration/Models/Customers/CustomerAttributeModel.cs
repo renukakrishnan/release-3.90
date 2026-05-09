@@ -1,14 +1,12 @@
-﻿using System.Collections.Generic;
-using System.Web.Mvc;
-using FluentValidation.Attributes;
-using Nop.Admin.Validators.Customers;
+using System.Collections.Generic;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Localization;
 using Nop.Web.Framework.Mvc;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Admin.Models.Customers
 {
-    [Validator(typeof(CustomerAttributeValidator))]
     public partial class CustomerAttributeModel : BaseNopEntityModel, ILocalizedModel<CustomerAttributeLocalizedModel>
     {
         public CustomerAttributeModel()
@@ -17,7 +15,6 @@ namespace Nop.Admin.Models.Customers
         }
 
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
 
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.IsRequired")]
@@ -26,7 +23,6 @@ namespace Nop.Admin.Models.Customers
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.AttributeControlType")]
         public int AttributeControlTypeId { get; set; }
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.AttributeControlType")]
-        [AllowHtml]
         public string AttributeControlTypeName { get; set; }
 
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.DisplayOrder")]
@@ -42,7 +38,6 @@ namespace Nop.Admin.Models.Customers
         public int LanguageId { get; set; }
 
         [NopResourceDisplayName("Admin.Customers.CustomerAttributes.Fields.Name")]
-        [AllowHtml]
         public string Name { get; set; }
 
     }

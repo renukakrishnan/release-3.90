@@ -1,9 +1,9 @@
-﻿using System;
+using System;
 using FluentValidation;
 
 namespace Nop.Web.MVC.Tests.Public.Validators
 {
-    public class TestValidator : InlineValidator<Person>
+    public class TestValidator : AbstractValidator<Person>
     {
         public TestValidator()
         {

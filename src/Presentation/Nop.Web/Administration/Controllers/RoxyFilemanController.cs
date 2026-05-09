@@ -1,4 +1,6 @@
-﻿using System;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Extensions;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
@@ -6,10 +8,11 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
-using System.Web;
+using System.Threading.Tasks;
 using Nop.Core;
 using Nop.Services.Security;
 using Nop.Web.Framework.Security;
+
 
 namespace Nop.Admin.Controllers
 {
@@ -30,18 +33,18 @@ namespace Nop.Admin.Controllers
         
         //custom code by nopCommerce team
         private readonly IPermissionService _permissionService;
-        private readonly HttpContextBase _context;
-        private readonly HttpResponseBase _r;
+        private readonly HttpContext _context;
+        private readonly HttpResponse _r;
 
         #endregion
 
         #region Ctor
 
         //custom code by nopCommerce team
-        public RoxyFilemanController(IPermissionService permissionService, HttpContextBase context)
+        public RoxyFilemanController(IPermissionService permissionService, IHttpContextAccessor httpContextAccessor)
         {
             this._permissionService = permissionService;
-            this._context = context;
+            this._context = httpContextAccessor.HttpContext;
             this._r = this._context.Response;
         }
 
@@ -49,71 +52,71 @@ namespace Nop.Admin.Controllers
 
         #region Methods
 
-        public virtual void ProcessRequest() {
+        public virtual async Task ProcessRequest() {
             string action = "DIRLIST";
 
             //custom code by nopCommerce team
             if (!_permissionService.Authorize(StandardPermissionProvider.HtmlEditorManagePictures))
-                _r.Write(GetErrorRes("You don't have required permission"));
+                await _r.WriteAsync(GetErrorRes("You don't have required permission"));
 
             try{
-                if (_context.Request["a"] != null)
-                    action = (string)_context.Request["a"];
+                if (!string.IsNullOrEmpty(_context.Request.Query["a"]))
+                    action = _context.Request.Query["a"].ToString();
 
                 //custom code by nopCommerce team
                 //VerifyAction(action);
                 switch (action.ToUpper())
                 {
                     case "DIRLIST":
-                        ListDirTree(_context.Request["type"]);
+                        await ListDirTree(_context.Request.Query["type"].ToString());
                         break;
                     case "FILESLIST":
-                        ListFiles(_context.Request["d"], _context.Request["type"]);
+                        await ListFiles(_context.Request.Query["d"].ToString(), _context.Request.Query["type"].ToString());
                         break;
                     case "COPYDIR":
-                        CopyDir(_context.Request["d"], _context.Request["n"]);
+                        await CopyDir(_context.Request.Query["d"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "COPYFILE":
-                        CopyFile(_context.Request["f"], _context.Request["n"]);
+                        await CopyFile(_context.Request.Query["f"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "CREATEDIR":
-                        CreateDir(_context.Request["d"], _context.Request["n"]);
+                        await CreateDir(_context.Request.Query["d"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "DELETEDIR":
-                        DeleteDir(_context.Request["d"]);
+                        await DeleteDir(_context.Request.Query["d"].ToString());
                         break;
                     case "DELETEFILE":
-                        DeleteFile(_context.Request["f"]);
+                        await DeleteFile(_context.Request.Query["f"].ToString());
                         break;
                     case "DOWNLOAD":
-                        DownloadFile(_context.Request["f"]);
+                        await DownloadFile(_context.Request.Query["f"].ToString());
                         break;
                     case "DOWNLOADDIR":
-                        DownloadDir(_context.Request["d"]);
+                        await DownloadDir(_context.Request.Query["d"].ToString());
                         break;
                     case "MOVEDIR":
-                        MoveDir(_context.Request["d"], _context.Request["n"]);
+                        await MoveDir(_context.Request.Query["d"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "MOVEFILE":
-                        MoveFile(_context.Request["f"], _context.Request["n"]);
+                        await MoveFile(_context.Request.Query["f"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "RENAMEDIR":
-                        RenameDir(_context.Request["d"], _context.Request["n"]);
+                        await RenameDir(_context.Request.Query["d"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "RENAMEFILE":
-                        RenameFile(_context.Request["f"], _context.Request["n"]);
+                        await RenameFile(_context.Request.Query["f"].ToString(), _context.Request.Query["n"].ToString());
                         break;
                     case "GENERATETHUMB":
                         int w = 140, h = 0;
-                        int.TryParse(_context.Request["width"].Replace("px", ""), out w);
-                        int.TryParse(_context.Request["height"].Replace("px", ""), out h);
-                        ShowThumbnail(_context.Request["f"], w, h);
+                        int.TryParse(_context.Request.Query["width"].ToString().Replace("px", ""), out w);
+                        int.TryParse(_context.Request.Query["height"].ToString().Replace("px", ""), out h);
+                        await ShowThumbnail(_context.Request.Query["f"].ToString(), w, h);
                         break;
                     case "UPLOAD":
-                        Upload(_context.Request["d"]);
+                        await Upload(_context.Request.Query["d"].ToString());
                         break;
                     default:
-                        _r.Write(GetErrorRes("This action is not implemented."));
+                        await _r.WriteAsync(GetErrorRes("This action is not implemented."));
                         break;
                 }
         
@@ -121,12 +124,12 @@ namespace Nop.Admin.Controllers
             catch(Exception ex){
                 if (action == "UPLOAD" && !IsAjaxUpload())
                 {
-                    _r.Write("<script>");
-                    _r.Write("parent.fileUploaded(" + GetErrorRes(LangRes("E_UploadNoFiles")) + ");");
-                    _r.Write("</script>");
+                    await _r.WriteAsync("<script>");
+                    await _r.WriteAsync("parent.fileUploaded(" + GetErrorRes(LangRes("E_UploadNoFiles")) + ");");
+                    await _r.WriteAsync("</script>");
                 }
                 else{
-                    _r.Write(GetErrorRes(ex.Message));
+                    await _r.WriteAsync(GetErrorRes(ex.Message));
                 }
             }
         
@@ -153,11 +156,11 @@ namespace Nop.Admin.Controllers
             if (!path.ToLowerInvariant().Contains(rootDirectory.ToLowerInvariant()))
                 path = rootDirectory;
 
-            return _context.Server.MapPath(path);
+            return System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), path);
         }
         private string GetLangFile(){
             string filename = "../lang/" + GetSetting("LANG") + ".json";
-            if (!System.IO.File.Exists(_context.Server.MapPath(filename)))
+            if (!System.IO.File.Exists(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), filename)))
                 filename = "../lang/en.json";
             return filename;
         }
@@ -208,7 +211,7 @@ namespace Nop.Admin.Controllers
             Dictionary<string, string> ret = new Dictionary<string,string>();
             string json = "";
             try{
-                json = System.IO.File.ReadAllText(_context.Server.MapPath(file), System.Text.Encoding.UTF8);
+                json = System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), file), System.Text.Encoding.UTF8);
             }
             catch{}
 
@@ -234,11 +237,11 @@ namespace Nop.Admin.Controllers
         }
         protected virtual string GetFilesRoot(){
             string ret = GetSetting("FILES_ROOT");
-            if (GetSetting("SESSION_PATH_KEY") != "" && _context.Session[GetSetting("SESSION_PATH_KEY")] != null)
-                ret = (string)_context.Session[GetSetting("SESSION_PATH_KEY")];
+            if (GetSetting("SESSION_PATH_KEY") != "" && !string.IsNullOrEmpty(_context.Session.GetString(GetSetting("SESSION_PATH_KEY"))))
+                ret = _context.Session.GetString(GetSetting("SESSION_PATH_KEY"));
         
             if(ret == "")
-                ret = _context.Server.MapPath("../Uploads");
+                ret = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "../Uploads");
             else
                 ret = FixPath(ret);
             return ret;
@@ -271,7 +274,7 @@ namespace Nop.Admin.Controllers
                 setting = "/" + setting;
             setting = ".." + setting;
         
-            if (_context.Server.MapPath(setting) != _context.Server.MapPath(_context.Request.Url.LocalPath))
+            if (System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), setting) != System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), _context.Request.Path.ToString()))
                 throw new Exception(LangRes("E_ActionDisabled"));
         }
         protected virtual string GetResultStr(string type, string msg)
@@ -306,7 +309,7 @@ namespace Nop.Admin.Controllers
                 _copyDir(d, Path.Combine(dest, dir.Name));
             }
         }
-        protected virtual void CopyDir(string path, string newPath)
+        protected virtual async Task CopyDir(string path, string newPath)
         {
             CheckPath(path);
             CheckPath(newPath);
@@ -324,7 +327,7 @@ namespace Nop.Admin.Controllers
             else{
                 _copyDir(dir.FullName, newDir.FullName);
             }
-            _r.Write(GetSuccessRes());
+            await _r.WriteAsync(GetSuccessRes());
         }
         protected virtual string MakeUniqueFilename(string dir, string filename){
             string ret = filename;
@@ -336,7 +339,7 @@ namespace Nop.Admin.Controllers
             }
             return ret;
         }
-        protected virtual void CopyFile(string path, string newPath)
+        protected virtual async Task CopyFile(string path, string newPath)
         {
             CheckPath(path);
             FileInfo file = new FileInfo(FixPath(path));
@@ -347,14 +350,14 @@ namespace Nop.Admin.Controllers
                 string newName = MakeUniqueFilename(newPath, file.Name);
                 try{
                     System.IO.File.Copy(file.FullName, Path.Combine(newPath, newName));
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch{
                     throw new Exception(LangRes("E_CopyFile"));
                 }
             }
         }
-        protected virtual void CreateDir(string path, string name)
+        protected virtual async Task CreateDir(string path, string name)
         {
             CheckPath(path);
             path = FixPath(path);
@@ -366,7 +369,7 @@ namespace Nop.Admin.Controllers
                     path = Path.Combine(path, name);
                     if(!Directory.Exists(path))
                         Directory.CreateDirectory(path);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch
                 {
@@ -374,7 +377,7 @@ namespace Nop.Admin.Controllers
                 }
             }
         }
-        protected virtual void DeleteDir(string path)
+        protected virtual async Task DeleteDir(string path)
         {
             CheckPath(path);
             path = FixPath(path);
@@ -389,7 +392,7 @@ namespace Nop.Admin.Controllers
                 try
                 {
                     Directory.Delete(path);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch
                 {
@@ -397,7 +400,7 @@ namespace Nop.Admin.Controllers
                 }
             }
         }
-        protected virtual void DeleteFile(string path)
+        protected virtual async Task DeleteFile(string path)
         {
             CheckPath(path);
             path = FixPath(path);
@@ -408,7 +411,7 @@ namespace Nop.Admin.Controllers
                 try
                 {
                     System.IO.File.Delete(path);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch
                 {
@@ -436,7 +439,7 @@ namespace Nop.Admin.Controllers
             }
             return ret;
         }
-        protected virtual void ListDirTree(string type)
+        protected virtual async Task ListDirTree(string type)
         {
             DirectoryInfo d = new DirectoryInfo(GetFilesRoot());
             if(!d.Exists)
@@ -445,15 +448,15 @@ namespace Nop.Admin.Controllers
             ArrayList dirs = ListDirs(d.FullName);
             dirs.Insert(0, d.FullName);
         
-            string localPath = _context.Server.MapPath("~/");
-            _r.Write("[");
+            string localPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "~/");
+            await _r.WriteAsync("[");
             for(int i = 0; i <dirs.Count; i++){
                 string dir = (string) dirs[i];
-                _r.Write("{\"p\":\"/" + dir.Replace(localPath, "").Replace("\\", "/") + "\",\"f\":\"" + GetFiles(dir, type).Count.ToString() + "\",\"d\":\"" + Directory.GetDirectories(dir).Length.ToString() + "\"}");
+                await _r.WriteAsync("{\"p\":\"/" + dir.Replace(localPath, "").Replace("\\", "/") + "\",\"f\":\"" + GetFiles(dir, type).Count.ToString() + "\",\"d\":\"" + Directory.GetDirectories(dir).Length.ToString() + "\"}");
                 if(i < dirs.Count -1)
-                    _r.Write(",");
+                    await _r.WriteAsync(",");
             }
-            _r.Write("]");
+            await _r.WriteAsync("]");
         }
         protected virtual double LinuxTimestamp(DateTime d){
             DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0).ToLocalTime();
@@ -462,12 +465,12 @@ namespace Nop.Admin.Controllers
             return timeSpan.TotalSeconds;
 
         }
-        protected virtual void ListFiles(string path, string type)
+        protected virtual async Task ListFiles(string path, string type)
         {
             CheckPath(path);
             string fullPath = FixPath(path);
             List<string> files = GetFiles(fullPath, type);
-            _r.Write("[");
+            await _r.WriteAsync("[");
             for(int i = 0; i < files.Count; i++){
                 FileInfo f = new FileInfo(files[i]);
                 int w = 0, h = 0;
@@ -484,50 +487,46 @@ namespace Nop.Admin.Controllers
                     }
                     catch(Exception ex){throw ex;}
                 }
-                _r.Write("{");
-                _r.Write("\"p\":\""+path + "/" + f.Name+"\"");
-                _r.Write(",\"t\":\"" + Math.Ceiling(LinuxTimestamp(f.LastWriteTime)).ToString() + "\"");
-                _r.Write(",\"s\":\""+f.Length.ToString()+"\"");
-                _r.Write(",\"w\":\""+w.ToString()+"\"");
-                _r.Write(",\"h\":\""+h.ToString()+"\"");
-                _r.Write("}");
+                await _r.WriteAsync("{");
+                await _r.WriteAsync("\"p\":\""+path + "/" + f.Name+"\"");
+                await _r.WriteAsync(",\"t\":\"" + Math.Ceiling(LinuxTimestamp(f.LastWriteTime)).ToString() + "\"");
+                await _r.WriteAsync(",\"s\":\""+f.Length.ToString()+"\"");
+                await _r.WriteAsync(",\"w\":\""+w.ToString()+"\"");
+                await _r.WriteAsync(",\"h\":\""+h.ToString()+"\"");
+                await _r.WriteAsync("}");
                 if (i < files.Count - 1)
-                    _r.Write(",");
+                    await _r.WriteAsync(",");
             }
-            _r.Write("]");
+            await _r.WriteAsync("]");
         }
-        public virtual void DownloadDir(string path)
+        public virtual async Task DownloadDir(string path)
         {
             path = FixPath(path);
             if(!Directory.Exists(path))
                 throw new Exception(LangRes("E_CreateArchive"));
             string dirName = new FileInfo(path).Name;
-            string tmpZip = _context.Server.MapPath("../tmp/" + dirName + ".zip");
+            string tmpZip = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "../tmp/" + dirName + ".zip");
             if (System.IO.File.Exists(tmpZip))
                 System.IO.File.Delete(tmpZip);
             ZipFile.CreateFromDirectory(path, tmpZip,CompressionLevel.Fastest, true);
-            _r.Clear();
-            _r.Headers.Add("Content-Disposition", "attachment; filename=\"" + dirName + ".zip\"");
+            _r.Headers.Append("Content-Disposition", "attachment; filename=\"" + dirName + ".zip\"");
             _r.ContentType = MimeTypes.ApplicationForceDownload;
-            _r.TransmitFile(tmpZip);
-            _r.Flush();
+            await _r.SendFileAsync(tmpZip);
+            await _r.Body.FlushAsync();
             System.IO.File.Delete(tmpZip);
-            _r.End();
         }
-        protected virtual void DownloadFile(string path)
+        protected virtual async Task DownloadFile(string path)
         {
             CheckPath(path);
             FileInfo file = new FileInfo(FixPath(path));
             if(file.Exists){
-                _r.Clear();
-                _r.Headers.Add("Content-Disposition", "attachment; filename=\"" + file.Name + "\"");
+                _r.Headers.Append("Content-Disposition", "attachment; filename=\"" + file.Name + "\"");
                 _r.ContentType = MimeTypes.ApplicationForceDownload;
-                _r.TransmitFile(file.FullName);
-                _r.Flush();
-                _r.End();
+                await _r.SendFileAsync(file.FullName);
+                await _r.Body.FlushAsync();
             }
         }
-        protected virtual void MoveDir(string path, string newPath)
+        protected virtual async Task MoveDir(string path, string newPath)
         {
             CheckPath(path);
             CheckPath(newPath);
@@ -542,7 +541,7 @@ namespace Nop.Admin.Controllers
             else{
                 try{
                     source.MoveTo(dest.FullName);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch{
                     throw new Exception(LangRes("E_MoveDir") + " \"" + path + "\"");
@@ -550,7 +549,7 @@ namespace Nop.Admin.Controllers
             }
         
         }
-        protected virtual void MoveFile(string path, string newPath)
+        protected virtual async Task MoveFile(string path, string newPath)
         {
             CheckPath(path);
             CheckPath(newPath);
@@ -565,7 +564,7 @@ namespace Nop.Admin.Controllers
                 try
                 {
                     source.MoveTo(dest.FullName);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch
                 {
@@ -573,7 +572,7 @@ namespace Nop.Admin.Controllers
                 }
             }
         }
-        protected virtual void RenameDir(string path, string name)
+        protected virtual async Task RenameDir(string path, string name)
         {
             CheckPath(path);
             DirectoryInfo source = new DirectoryInfo(FixPath(path));
@@ -589,7 +588,7 @@ namespace Nop.Admin.Controllers
                 try
                 {
                     source.MoveTo(dest.FullName);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch
                 {
@@ -597,7 +596,7 @@ namespace Nop.Admin.Controllers
                 }
             }
         }
-        protected virtual void RenameFile(string path, string name)
+        protected virtual async Task RenameFile(string path, string name)
         {
             CheckPath(path);
             FileInfo source = new FileInfo(FixPath(path));
@@ -611,7 +610,7 @@ namespace Nop.Admin.Controllers
                 try
                 {
                     source.MoveTo(dest.FullName);
-                    _r.Write(GetSuccessRes());
+                    await _r.WriteAsync(GetSuccessRes());
                 }
                 catch (Exception ex)
                 {
@@ -624,7 +623,7 @@ namespace Nop.Admin.Controllers
             return false;
         }
 
-        protected virtual void ShowThumbnail(string path, int width, int height)
+        protected virtual async Task ShowThumbnail(string path, int width, int height)
         {
             CheckPath(path);
             FileStream fs = new FileStream(FixPath(path), FileMode.Open);
@@ -668,9 +667,13 @@ namespace Nop.Admin.Controllers
             img.Dispose();
             Image.GetThumbnailImageAbort imgCallback = new Image.GetThumbnailImageAbort(ThumbnailCallback);
 
-            _r.AddHeader("Content-Type", MimeTypes.ImagePng);
-            cropImg.GetThumbnailImage(width, height, imgCallback, IntPtr.Zero).Save(_r.OutputStream, ImageFormat.Png);
-            _r.OutputStream.Close();
+            _r.Headers.Append("Content-Type", MimeTypes.ImagePng);
+            using (var ms = new MemoryStream())
+            {
+                cropImg.GetThumbnailImage(width, height, imgCallback, IntPtr.Zero).Save(ms, ImageFormat.Png);
+                ms.Position = 0;
+                await ms.CopyToAsync(_r.Body);
+            }
             cropImg.Dispose();
         }
         private ImageFormat GetImageFormat(string filename){
@@ -711,22 +714,22 @@ namespace Nop.Admin.Controllers
         }
         protected virtual bool IsAjaxUpload()
         {
-            return (_context.Request["method"] != null && _context.Request["method"].ToString() == "ajax");
+            return (!string.IsNullOrEmpty(_context.Request.Query["method"].ToString()) && _context.Request.Query["method"].ToString() == "ajax");
         }
-        protected virtual void Upload(string path)
+        protected virtual async Task Upload(string path)
         {
             CheckPath(path);
             path = FixPath(path);
             string res = GetSuccessRes();
             bool hasErrors = false;
             try{
-                for(int i = 0; i < Request.Files.Count; i++){
-                    if (CanHandleFile(Request.Files[i].FileName))
+                for(int i = 0; i < _context.Request.Form.Files.Count; i++){
+                    if (CanHandleFile(_context.Request.Form.Files[i].FileName))
                     {
-                        FileInfo f = new FileInfo(Request.Files[i].FileName);
+                        FileInfo f = new FileInfo(_context.Request.Form.Files[i].FileName);
                         string filename = MakeUniqueFilename(path, f.Name);
                         string dest = Path.Combine(path, filename);
-                        Request.Files[i].SaveAs(dest);
+                        using (var stream = new System.IO.FileStream(dest, System.IO.FileMode.Create)) { _context.Request.Form.Files[i].CopyTo(stream); };
                         if (GetFileType(new FileInfo(filename).Extension) == "image")
                         {
                             int w = 0;
@@ -750,13 +753,13 @@ namespace Nop.Admin.Controllers
             {
                 if(hasErrors)
                     res = GetErrorRes(LangRes("E_UploadNotAll"));
-                _r.Write(res);
+                await _r.WriteAsync(res);
             }
             else
             {
-                _r.Write("<script>");
-                _r.Write("parent.fileUploaded(" + res + ");");
-                _r.Write("</script>");
+                await _r.WriteAsync("<script>");
+                await _r.WriteAsync("parent.fileUploaded(" + res + ");");
+                await _r.WriteAsync("</script>");
             }
         }
         

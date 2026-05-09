@@ -1,15 +1,16 @@
-using Nop.Data.Mapping;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Nop.Plugin.Pickup.PickupInStore.Domain;
 
 namespace Nop.Plugin.Pickup.PickupInStore.Data
 {
-    public partial class StorePickupPointMap : NopEntityTypeConfiguration<StorePickupPoint>
+    public partial class StorePickupPointMap : IEntityTypeConfiguration<StorePickupPoint>
     {
-        public StorePickupPointMap()
+        public void Configure(EntityTypeBuilder<StorePickupPoint> builder)
         {
-            this.ToTable("StorePickupPoint");
-            this.HasKey(point => point.Id);
-            this.Property(point => point.PickupFee).HasPrecision(18, 4);
+            builder.ToTable("StorePickupPoint");
+            builder.HasKey(point => point.Id);
+            builder.Property(point => point.PickupFee).HasPrecision(18, 4);
         }
     }
 }

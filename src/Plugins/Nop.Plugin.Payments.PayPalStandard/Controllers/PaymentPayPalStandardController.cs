@@ -1,9 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
-using System.Web.Mvc;
 using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Payments;
@@ -16,6 +16,9 @@ using Nop.Services.Orders;
 using Nop.Services.Payments;
 using Nop.Services.Stores;
 using Nop.Web.Framework.Controllers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+
 
 namespace Nop.Plugin.Payments.PayPalStandard.Controllers
 {
@@ -68,7 +71,6 @@ namespace Nop.Plugin.Payments.PayPalStandard.Controllers
         }
         
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             //load settings for a chosen store scope
@@ -109,7 +111,6 @@ namespace Nop.Plugin.Payments.PayPalStandard.Controllers
 
         [HttpPost]
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure(ConfigurationModel model)
         {
             if (!ModelState.IsValid)
@@ -156,38 +157,35 @@ namespace Nop.Plugin.Payments.PayPalStandard.Controllers
         }
 
         //action displaying notification (warning) to a store owner about inaccurate PayPal rounding
-        [ValidateInput(false)]
         public ActionResult RoundingWarning(bool passProductNamesAndTotals)
         {
             //prices and total aren't rounded, so display warning
             if (passProductNamesAndTotals && !_shoppingCartSettings.RoundPricesDuringCalculation)
-                return Json(new { Result = _localizationService.GetResource("Plugins.Payments.PayPalStandard.RoundingWarning") }, JsonRequestBehavior.AllowGet);
+                return Json(new { Result = _localizationService.GetResource("Plugins.Payments.PayPalStandard.RoundingWarning") });
 
-            return Json(new { Result = string.Empty }, JsonRequestBehavior.AllowGet);
+            return Json(new { Result = string.Empty });
         }
 
-        [ChildActionOnly]
         public ActionResult PaymentInfo()
         {
             return View("~/Plugins/Payments.PayPalStandard/Views/PaymentInfo.cshtml");
         }
 
         [NonAction]
-        public override IList<string> ValidatePaymentForm(FormCollection form)
+        public override IList<string> ValidatePaymentForm(IFormCollection form)
         {
             var warnings = new List<string>();
             return warnings;
         }
 
         [NonAction]
-        public override ProcessPaymentRequest GetPaymentInfo(FormCollection form)
+        public override ProcessPaymentRequest GetPaymentInfo(IFormCollection form)
         {
             var paymentInfo = new ProcessPaymentRequest();
             return paymentInfo;
         }
 
-        [ValidateInput(false)]
-        public ActionResult PDTHandler(FormCollection form)
+        public ActionResult PDTHandler(IFormCollection form)
         {
             var tx = _webHelper.QueryString<string>("tx");
             Dictionary<string, string> values;
@@ -335,10 +333,14 @@ namespace Nop.Plugin.Payments.PayPalStandard.Controllers
             }
         }
 
-        [ValidateInput(false)]
         public ActionResult IPNHandler()
         {
-            byte[] param = Request.BinaryRead(Request.ContentLength);
+            byte[] param;
+            using (var ms = new MemoryStream())
+            {
+                Request.Body.CopyTo(ms);
+                param = ms.ToArray();
+            }
             string strRequest = Encoding.ASCII.GetString(param);
             Dictionary<string, string> values;
 
@@ -628,7 +630,7 @@ namespace Nop.Plugin.Payments.PayPalStandard.Controllers
             return Content("");
         }
 
-        public ActionResult CancelOrder(FormCollection form)
+        public ActionResult CancelOrder(IFormCollection form)
         {
             if (_payPalStandardPaymentSettings.ReturnFromPayPalWithoutPaymentRedirectsToOrderDetailsPage)
             {

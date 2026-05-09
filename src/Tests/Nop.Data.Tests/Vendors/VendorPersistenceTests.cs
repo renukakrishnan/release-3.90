@@ -1,6 +1,8 @@
-﻿using System.Linq;
+using System.Linq;
 using Nop.Tests;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Data.Tests.Vendors
 {

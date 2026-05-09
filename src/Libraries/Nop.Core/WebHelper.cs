@@ -59,9 +59,12 @@ namespace Nop.Core
         {
             try
             {
-                // In medium trust, "UnloadAppDomain" is not supported. Touch web.config
-                // to force an AppDomain restart.
-                File.SetLastWriteTimeUtc(CommonHelper.MapPath("~/web.config"), DateTime.UtcNow);
+                // Touch web.config / appsettings.json to force an application restart.
+                var configPath = CommonHelper.MapPath("~/appsettings.json");
+                if (!File.Exists(configPath))
+                    configPath = CommonHelper.MapPath("~/web.config");
+                if (File.Exists(configPath))
+                    File.SetLastWriteTimeUtc(configPath, DateTime.UtcNow);
                 return true;
             }
             catch
@@ -82,7 +85,9 @@ namespace Nop.Core
                 //i.e "Controller does not implement IController".
                 //The issue is described here: http://www.nopcommerce.com/boards/t/10969/nop-20-plugin.aspx?p=4#51318
                 //The solution is to touch global.asax file
-                File.SetLastWriteTimeUtc(CommonHelper.MapPath("~/global.asax"), DateTime.UtcNow);
+                var globalAsaxPath = CommonHelper.MapPath("~/global.asax");
+                if (File.Exists(globalAsaxPath))
+                    File.SetLastWriteTimeUtc(globalAsaxPath, DateTime.UtcNow);
                 return true;
             }
             catch
@@ -396,7 +401,7 @@ namespace Nop.Core
                 throw new ArgumentNullException("request");
 
             string path = request.Path;
-            string extension = VirtualPathUtility.GetExtension(path);
+            string extension = System.IO.Path.GetExtension(path);
 
             if (extension == null) return false;
 
@@ -598,33 +603,19 @@ namespace Nop.Core
         /// <param name="redirectUrl">Redirect URL; empty string if you want to redirect to the current page URL</param>
         public virtual void RestartAppDomain(bool makeRedirect = false, string redirectUrl = "")
         {
-            if (CommonHelper.GetTrustLevel() > AspNetHostingPermissionLevel.Medium)
+            //In ASP.NET Core, HttpRuntime.UnloadAppDomain() is not available.
+            //Use file-touch approach to signal application restart.
+            bool success = TryWriteWebConfig();
+            if (!success)
             {
-                //full trust
-                HttpRuntime.UnloadAppDomain();
-
-                TryWriteGlobalAsax();
-            }
-            else
-            {
-                //medium trust
-                bool success = TryWriteWebConfig();
-                if (!success)
-                {
-                    throw new NopException("nopCommerce needs to be restarted due to a configuration change, but was unable to do so." + Environment.NewLine +
-                        "To prevent this issue in the future, a change to the web server configuration is required:" + Environment.NewLine +
-                        "- run the application in a full trust environment, or" + Environment.NewLine +
-                        "- give the application write access to the 'web.config' file.");
-                }
                 success = TryWriteGlobalAsax();
+            }
 
-                if (!success)
-                {
-                    throw new NopException("nopCommerce needs to be restarted due to a configuration change, but was unable to do so." + Environment.NewLine +
-                        "To prevent this issue in the future, a change to the web server configuration is required:" + Environment.NewLine +
-                        "- run the application in a full trust environment, or" + Environment.NewLine +
-                        "- give the application write access to the 'Global.asax' file.");
-                }
+            if (!success)
+            {
+                throw new NopException("nopCommerce needs to be restarted due to a configuration change, but was unable to do so." + Environment.NewLine +
+                    "To prevent this issue in the future, a change to the web server configuration is required:" + Environment.NewLine +
+                    "- give the application write access to the 'appsettings.json' or 'web.config' file.");
             }
 
             // If setting up extensions/modules requires an AppDomain restart, it's very unlikely the

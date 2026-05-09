@@ -1,11 +1,12 @@
-﻿using System;
+using System;
 using System.Text;
-using System.Web.Mvc;
 using Nop.Plugin.Shipping.USPS.Domain;
 using Nop.Plugin.Shipping.USPS.Models;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Web.Framework.Controllers;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Plugin.Shipping.USPS.Controllers
 {
@@ -25,7 +26,6 @@ namespace Nop.Plugin.Shipping.USPS.Controllers
             this._localizationService = localizationService;
         }
 
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             var model = new USPSShippingModel();
@@ -73,7 +73,6 @@ namespace Nop.Plugin.Shipping.USPS.Controllers
         }
 
         [HttpPost]
-        [ChildActionOnly]
         public ActionResult Configure(USPSShippingModel model)
         {
             if (!ModelState.IsValid)

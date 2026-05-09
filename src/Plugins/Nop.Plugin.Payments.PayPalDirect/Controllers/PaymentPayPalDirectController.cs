@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Web.Mvc;
 using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Payments;
@@ -17,7 +16,10 @@ using Nop.Services.Orders;
 using Nop.Services.Payments;
 using Nop.Services.Stores;
 using Nop.Web.Framework.Controllers;
-using PayPal.Api;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Http;
+
 
 namespace Nop.Plugin.Payments.PayPalDirect.Controllers
 {
@@ -70,49 +72,12 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         /// <returns>Webhook id</returns>
         protected string CreateWebHook()
         {
-            var storeScope = GetActiveStoreScopeConfiguration(_storeService, _workContext);
-            var payPalDirectPaymentSettings = _settingService.LoadSetting<PayPalDirectPaymentSettings>(storeScope);
-
-            try
-            {
-                var apiContext = PaypalHelper.GetApiContext(payPalDirectPaymentSettings);
-                if (!string.IsNullOrEmpty(payPalDirectPaymentSettings.WebhookId))
-                {
-                    try
-                    {
-                        return Webhook.Get(apiContext, payPalDirectPaymentSettings.WebhookId).id;
-                    }
-                    catch (PayPal.PayPalException) { }
-                }
-
-                var currentStore = storeScope > 0 ? _storeService.GetStoreById(storeScope) : _storeContext.CurrentStore;
-                var webhook = new Webhook
-                {
-                    event_types = new List<WebhookEventType> { new WebhookEventType { name = "*" } },
-                    url = string.Format("{0}Plugins/PaymentPayPalDirect/Webhook", _webHelper.GetStoreLocation(currentStore.SslEnabled))
-                }.Create(apiContext);
-
-                return webhook.id;
-            }
-            catch (PayPal.PayPalException exc)
-            {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        _logger.Error(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => _logger.Error(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                    else
-                        _logger.Error(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-                }
-                else
-                    _logger.Error(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-
-                return string.Empty;
-            }
+            // TODO: Reimplement using modern PayPal REST API.
+            // Previously used PayPal.Api.Webhook.Create() and Webhook.Get().
+            // Modern equivalent: POST /v1/notifications/webhooks
+            // https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_post
+            _logger.Error("PayPal webhook creation needs to be reimplemented with the modern PayPal REST API.");
+            return string.Empty;
         }
 
         #endregion
@@ -120,7 +85,6 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         #region Methods
 
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult Configure()
         {
             //load settings for a chosen store scope
@@ -157,8 +121,7 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         [HttpPost, ActionName("Configure")]
         [FormValueRequired("save")]
         [AdminAuthorize]
-        [ChildActionOnly]
-        public ActionResult Configure(ConfigurationModel model)
+        public ActionResult ConfigureSave(ConfigurationModel model)
         {
             if (!ModelState.IsValid)
                 return Configure();
@@ -200,7 +163,6 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         [HttpPost, ActionName("Configure")]
         [FormValueRequired("createwebhook")]
         [AdminAuthorize]
-        [ChildActionOnly]
         public ActionResult GetWebhookId(ConfigurationModel model)
         {
             var payPalDirectPaymentSettings = _settingService.LoadSetting<PayPalDirectPaymentSettings>();
@@ -213,7 +175,6 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
             return Configure();
         }
 
-        [ChildActionOnly]
         public ActionResult PaymentInfo()
         {
             var model = new PaymentInfoModel();
@@ -264,7 +225,7 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         }
 
         [NonAction]
-        public override IList<string> ValidatePaymentForm(FormCollection form)
+        public override IList<string> ValidatePaymentForm(IFormCollection form)
         {
             var warnings = new List<string>();
 
@@ -285,7 +246,7 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         }
 
         [NonAction]
-        public override ProcessPaymentRequest GetPaymentInfo(FormCollection form)
+        public override ProcessPaymentRequest GetPaymentInfo(IFormCollection form)
         {
             return new ProcessPaymentRequest
             { 
@@ -300,140 +261,35 @@ namespace Nop.Plugin.Payments.PayPalDirect.Controllers
         [HttpPost]
         public ActionResult WebhookEventsHandler()
         {
-            var storeScope = GetActiveStoreScopeConfiguration(_storeService, _workContext);
-            var payPalDirectPaymentSettings = _settingService.LoadSetting<PayPalDirectPaymentSettings>(storeScope);
+            // TODO: Reimplement webhook event handling using modern PayPal REST API.
+            // Previously used PayPal.Api.WebhookEvent.ValidateReceivedEvent() and PayPal.Api.JsonFormatter
+            // to deserialize webhook payloads (Sale, Agreement, etc.).
+            //
+            // Modern equivalent:
+            // 1. Verify webhook signature using PayPal webhook verification API:
+            //    POST /v1/notifications/verify-webhook-signature
+            //    https://developer.paypal.com/docs/api/webhooks/v1/#verify-webhook-signature_post
+            // 2. Parse the webhook event JSON manually or with Newtonsoft.Json/System.Text.Json
+            // 3. Handle PAYMENT.SALE.COMPLETED, PAYMENT.SALE.DENIED events for order processing
+            // 4. Handle BILLING.SUBSCRIPTION.* events for recurring payments
 
             try
             {
                 var requestBody = string.Empty;
-                using (var stream = new StreamReader(Request.InputStream))
+                using (var stream = new StreamReader(Request.Body))
                 {
                     requestBody = stream.ReadToEnd();
                 }
-                var apiContext = PaypalHelper.GetApiContext(payPalDirectPaymentSettings);
 
-                //validate request
-                if (!WebhookEvent.ValidateReceivedEvent(apiContext, Request.Headers, requestBody, payPalDirectPaymentSettings.WebhookId))
-                {
-                    _logger.Error("PayPal error: webhook event was not validated");
-                    return new HttpStatusCodeResult(HttpStatusCode.OK);
-                }
+                _logger.Warning("PayPal webhook received but handler needs reimplementation with modern PayPal REST API. " +
+                    "Webhook payload was received but not processed.");
 
-                var webhook = JsonFormatter.ConvertFromJson<WebhookEvent>(requestBody);
-
-                if (webhook.resource_type.ToLowerInvariant().Equals("sale"))
-                {
-                    var sale = JsonFormatter.ConvertFromJson<Sale>(webhook.resource.ToString());
-
-                    //recurring payment
-                    if (!string.IsNullOrEmpty(sale.billing_agreement_id))
-                    {
-                        //get agreement
-                        var agreement = Agreement.Get(apiContext, sale.billing_agreement_id);
-                        var initialOrder = _orderService.GetOrderByGuid(new Guid(agreement.description));
-                        if (initialOrder != null)
-                        {
-                            var recurringPayment = _orderService.SearchRecurringPayments(initialOrderId: initialOrder.Id).FirstOrDefault();
-                            if (recurringPayment != null)
-                            {
-                                if (sale.state.ToLowerInvariant().Equals("completed"))
-                                {
-                                    if (recurringPayment.RecurringPaymentHistory.Count == 0)
-                                    {
-                                        //first payment
-                                        initialOrder.PaymentStatus = PaymentStatus.Paid;
-                                        initialOrder.CaptureTransactionId = sale.id;
-                                        _orderService.UpdateOrder(initialOrder);
-
-                                        recurringPayment.RecurringPaymentHistory.Add(new RecurringPaymentHistory
-                                        {
-                                            RecurringPaymentId = recurringPayment.Id,
-                                            OrderId = initialOrder.Id,
-                                            CreatedOnUtc = DateTime.UtcNow
-                                        });
-                                        _orderService.UpdateRecurringPayment(recurringPayment);
-                                    }
-                                    else
-                                    {
-                                        //next payments
-                                        var orders = _orderService.GetOrdersByIds(recurringPayment.RecurringPaymentHistory.Select(order => order.OrderId).ToArray());
-                                        if (!orders.Any(order => !string.IsNullOrEmpty(order.CaptureTransactionId)
-                                            && order.CaptureTransactionId.Equals(sale.id, StringComparison.InvariantCultureIgnoreCase)))
-                                        {
-                                            var processPaymentResult = new ProcessPaymentResult
-                                            {
-                                                NewPaymentStatus = PaymentStatus.Paid,
-                                                CaptureTransactionId = sale.id
-                                            };
-                                            _orderProcessingService.ProcessNextRecurringPayment(recurringPayment, processPaymentResult);
-                                        }
-                                    }
-                                }
-                                else if (sale.state.ToLowerInvariant().Equals("denied"))
-                                {
-                                    //payment denied
-                                    _orderProcessingService.ProcessNextRecurringPayment(recurringPayment,
-                                        new ProcessPaymentResult { Errors = new[] { webhook.summary }, RecurringPaymentFailed = true });
-                                }
-                                else
-                                    _logger.Error(string.Format("PayPal error: Sale is {0} for the order #{1}", sale.state, initialOrder.Id));
-                            }
-                        }
-                    }
-                    else
-                    //standard payment
-                    {
-                        var order = _orderService.GetOrderByGuid(new Guid(sale.invoice_number));
-                        if (order != null)
-                        {
-                            if (sale.state.ToLowerInvariant().Equals("completed"))
-                            {
-                                if (_orderProcessingService.CanMarkOrderAsPaid(order))
-                                {
-                                    order.CaptureTransactionId = sale.id;
-                                    order.CaptureTransactionResult = sale.state;
-                                    _orderService.UpdateOrder(order);
-                                    _orderProcessingService.MarkOrderAsPaid(order);
-                                }
-                            }
-                            if (sale.state.ToLowerInvariant().Equals("denied"))
-                            {
-                                var reason = string.Format("Payment is denied. {0}", sale.fmf_details != null ?
-                                    string.Format("Based on fraud filter: {0}. {1}", sale.fmf_details.name, sale.fmf_details.description) : string.Empty);
-                                order.OrderNotes.Add(new OrderNote
-                                {
-                                    Note = reason,
-                                    DisplayToCustomer = false,
-                                    CreatedOnUtc = DateTime.UtcNow
-                                });
-                                _logger.Error(string.Format("PayPal error: {0}", reason));
-                            }
-                        }
-                        else
-                            _logger.Error(string.Format("PayPal error: Order with guid {0} was not found", sale.invoice_number));
-                    }
-                }
-
-                return new HttpStatusCodeResult(HttpStatusCode.OK);
+                return new StatusCodeResult(StatusCodes.Status200OK);
             }
-            catch (PayPal.PayPalException exc)
+            catch (Exception exc)
             {
-                if (exc is PayPal.ConnectionException)
-                {
-                    var error = JsonFormatter.ConvertFromJson<Error>((exc as PayPal.ConnectionException).Response);
-                    if (error != null)
-                    {
-                        _logger.Error(string.Format("PayPal error: {0} ({1})", error.message, error.name));
-                        if (error.details != null)
-                            error.details.ForEach(x => _logger.Error(string.Format("{0} {1}", x.field, x.issue)));
-                    }
-                    else
-                        _logger.Error(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-                }
-                else
-                    _logger.Error(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
-
-                return new HttpStatusCodeResult(HttpStatusCode.OK);
+                _logger.Error(exc.InnerException != null ? exc.InnerException.Message : exc.Message);
+                return new StatusCodeResult(StatusCodes.Status200OK);
             }
         }
 

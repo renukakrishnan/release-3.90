@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Specialized;
 using System.Security.Principal;
 using System.Web;
-using System.Web.SessionState;
 
 namespace Nop.Core.Fakes
 {
@@ -15,7 +14,7 @@ namespace Nop.Core.Fakes
         private readonly NameValueCollection _queryStringParams;
         private readonly string _relativeUrl;
         private readonly string _method;
-        private readonly SessionStateItemCollection _sessionItems;
+        private readonly FakeSessionItemCollection _sessionItems;
         private readonly NameValueCollection _serverVariables;
         private HttpResponseBase _response;
         private HttpRequestBase _request;
@@ -39,7 +38,7 @@ namespace Nop.Core.Fakes
         public FakeHttpContext(string relativeUrl,
             IPrincipal principal, NameValueCollection formParams,
             NameValueCollection queryStringParams, HttpCookieCollection cookies,
-            SessionStateItemCollection sessionItems, NameValueCollection serverVariables)
+            FakeSessionItemCollection sessionItems, NameValueCollection serverVariables)
             : this(relativeUrl, null, principal, formParams, queryStringParams, cookies, sessionItems, serverVariables)
         {
         }
@@ -47,7 +46,7 @@ namespace Nop.Core.Fakes
         public FakeHttpContext(string relativeUrl, string method,
             IPrincipal principal, NameValueCollection formParams,
             NameValueCollection queryStringParams, HttpCookieCollection cookies,
-            SessionStateItemCollection sessionItems, NameValueCollection serverVariables)
+            FakeSessionItemCollection sessionItems, NameValueCollection serverVariables)
         {
             _relativeUrl = relativeUrl;
             _method = method;
@@ -107,8 +106,7 @@ namespace Nop.Core.Fakes
             }
         }
 
-
-        public override bool SkipAuthorization { get; set; }
+        public new bool SkipAuthorization { get; set; }
 
         public override object GetService(Type serviceType)
         {

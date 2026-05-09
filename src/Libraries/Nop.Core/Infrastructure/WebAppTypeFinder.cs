@@ -1,8 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
-using System.Web;
-using System.Web.Hosting;
 
 namespace Nop.Core.Infrastructure
 {
@@ -40,13 +39,7 @@ namespace Nop.Core.Infrastructure
         /// <returns>The physical path. E.g. "c:\inetpub\wwwroot\bin"</returns>
         public virtual string GetBinDirectory()
         {
-            if (HostingEnvironment.IsHosted)
-            {
-                //hosted
-                return HttpRuntime.BinDirectory;
-            }
-
-            //not hosted. For example, run either in unit tests
+            //In ASP.NET Core, use the base directory (equivalent to bin directory)
             return AppDomain.CurrentDomain.BaseDirectory;
         }
 
@@ -56,7 +49,6 @@ namespace Nop.Core.Infrastructure
             {
                 _binFolderAssembliesLoaded = true;
                 string binPath = GetBinDirectory();
-                //binPath = _webHelper.MapPath("~/bin");
                 LoadMatchingAssemblies(binPath);
             }
 

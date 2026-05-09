@@ -1,13 +1,17 @@
-﻿using System;
-using System.Web.Mvc;
+using System;
 using Nop.Core.Data;
 using Nop.Core.Domain.Security;
 using Nop.Core.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.Extensions.DependencyInjection;
+
 
 namespace Nop.Web.Framework.Security
 {
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]
-    public class PublicAntiForgeryAttribute : FilterAttribute, IAuthorizationFilter
+    public class PublicAntiForgeryAttribute : ActionFilterAttribute
     {
         private readonly bool _ignore;
 
@@ -19,7 +23,7 @@ namespace Nop.Web.Framework.Security
         {
             this._ignore = ignore;
         }
-        public virtual void OnAuthorization(AuthorizationContext filterContext)
+        public override void OnActionExecuting(ActionExecutingContext filterContext)
         {
             if (filterContext == null)
                 throw new ArgumentNullException("filterContext");
@@ -27,12 +31,8 @@ namespace Nop.Web.Framework.Security
             if (_ignore)
                 return;
 
-            //don't apply filter to child methods
-            if (filterContext.IsChildAction)
-                return;
-
             //only POST requests
-            if (!String.Equals(filterContext.HttpContext.Request.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+            if (!String.Equals(filterContext.HttpContext.Request.Method, "POST", StringComparison.OrdinalIgnoreCase))
                 return;
 
             if (!DataSettingsHelper.DatabaseIsInstalled())
@@ -40,9 +40,12 @@ namespace Nop.Web.Framework.Security
             var securitySettings = EngineContext.Current.Resolve<SecuritySettings>();
             if (!securitySettings.EnableXsrfProtectionForPublicStore)
                 return;
-            
-            var validator = new ValidateAntiForgeryTokenAttribute();
-            validator.OnAuthorization(filterContext);
+
+            var antiforgery = filterContext.HttpContext.RequestServices.GetService<IAntiforgery>();
+            if (antiforgery != null)
+            {
+                antiforgery.ValidateRequestAsync(filterContext.HttpContext).GetAwaiter().GetResult();
+            }
         }
     }
 }

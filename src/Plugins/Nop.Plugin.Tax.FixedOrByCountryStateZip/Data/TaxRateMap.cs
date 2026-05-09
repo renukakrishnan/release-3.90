@@ -1,15 +1,16 @@
-using Nop.Data.Mapping;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Nop.Plugin.Tax.FixedOrByCountryStateZip.Domain;
 
 namespace Nop.Plugin.Tax.FixedOrByCountryStateZip.Data
 {
-    public partial class TaxRateMap : NopEntityTypeConfiguration<TaxRate>
+    public partial class TaxRateMap : IEntityTypeConfiguration<TaxRate>
     {
-        public TaxRateMap()
+        public void Configure(EntityTypeBuilder<TaxRate> builder)
         {
-            this.ToTable("TaxRate");
-            this.HasKey(tr => tr.Id);
-            this.Property(tr => tr.Percentage).HasPrecision(18, 4);
+            builder.ToTable("TaxRate");
+            builder.HasKey(tr => tr.Id);
+            builder.Property(tr => tr.Percentage).HasPrecision(18, 4);
         }
     }
 }

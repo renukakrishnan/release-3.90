@@ -1,6 +1,8 @@
-﻿using Nop.Tests;
+using Nop.Tests;
 using Nop.Web.Models.Polls;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Public.Models.Polls
 {

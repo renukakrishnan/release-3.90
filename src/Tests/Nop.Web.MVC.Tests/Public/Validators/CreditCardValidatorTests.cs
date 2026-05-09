@@ -1,8 +1,10 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Threading;
 using Nop.Tests;
 using Nop.Web.Framework.Validators;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Web.MVC.Tests.Public.Validators
 {
@@ -16,9 +18,7 @@ namespace Nop.Web.MVC.Tests.Public.Validators
         {
             Thread.CurrentThread.CurrentUICulture = new CultureInfo("en-US");
 
-            _validator = new TestValidator {
-				v => v.RuleFor(x => x.CreditCard).IsCreditCard()
-			};
+            _validator = new TestValidator(v => v.RuleFor(x => x.CreditCard).IsCreditCard());
         }
 
         [Test]

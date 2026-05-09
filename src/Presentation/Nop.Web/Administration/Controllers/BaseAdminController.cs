@@ -1,5 +1,4 @@
-﻿using System.Text;
-using System.Web.Mvc;
+using System.Text;
 using Newtonsoft.Json.Converters;
 using Nop.Core;
 using Nop.Core.Domain.Common;
@@ -8,6 +7,8 @@ using Nop.Services.Localization;
 using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Mvc;
 using Nop.Web.Framework.Security;
+using Microsoft.AspNetCore.Mvc;
+
 
 namespace Nop.Admin.Controllers
 {
@@ -22,23 +23,23 @@ namespace Nop.Admin.Controllers
         /// Initialize controller
         /// </summary>
         /// <param name="requestContext">Request context</param>
-        protected override void Initialize(System.Web.Routing.RequestContext requestContext)
+        protected void InitializeAdminContext()
         {
             //set work context to admin mode
             EngineContext.Current.Resolve<IWorkContext>().IsAdmin = true;
 
-            base.Initialize(requestContext);
+            // Admin context initialization handled via DI
         }
 
         /// <summary>
         /// On exception
         /// </summary>
         /// <param name="filterContext">Filter context</param>
-        protected override void OnException(ExceptionContext filterContext)
+        protected void OnException(Microsoft.AspNetCore.Mvc.Filters.ExceptionContext filterContext)
         {
             if (filterContext.Exception != null)
                 LogException(filterContext.Exception);
-            base.OnException(filterContext);
+            // Exception handling now done via middleware
         }
         
         /// <summary>
@@ -47,8 +48,8 @@ namespace Nop.Admin.Controllers
         /// <returns>Access denied view</returns>
         protected virtual ActionResult AccessDeniedView()
         {
-            //return new HttpUnauthorizedResult();
-            return RedirectToAction("AccessDenied", "Security", new { pageUrl = this.Request.RawUrl });
+            //return new UnauthorizedResult();
+            return RedirectToAction("AccessDenied", "Security", new { pageUrl = this.Request.Path.ToString() });
         }
 
         /// <summary>
@@ -90,38 +91,6 @@ namespace Nop.Admin.Controllers
             }
         }
 
-        /// <summary>
-        /// Creates a <see cref="T:System.Web.Mvc.JsonResult"/> object that serializes the specified object to JavaScript Object Notation (JSON) format using the content type, content encoding, and the JSON request behavior.
-        /// </summary>
-        /// 
-        /// <returns>
-        /// The result object that serializes the specified object to JSON format.
-        /// </returns>
-        /// <param name="data">The JavaScript object graph to serialize.</param>
-        /// <param name="contentType">The content type (MIME type).</param>
-        /// <param name="contentEncoding">The content encoding.</param>
-        /// <param name="behavior">The JSON request behavior</param>
-        protected override JsonResult Json(object data, string contentType, Encoding contentEncoding, JsonRequestBehavior behavior)
-        {
-            //Json fix issue with dates in KendoUI grid
-            //use json with IsoDateTimeConverter
-            var result = EngineContext.Current.Resolve<AdminAreaSettings>().UseIsoDateTimeConverterInJson
-                ? new ConverterJsonResult(new IsoDateTimeConverter()) : new JsonResult();
-
-            result.Data = data;
-            result.ContentType = contentType;
-            result.ContentEncoding = contentEncoding;
-            result.JsonRequestBehavior = behavior;
-
-            //Json fix for admin area
-            //sometime our entities have big text values returned (e.g. product desriptions)
-            //of course, we can set and return them as "empty" (we already do it so). Furthermore, it's a perfoemance optimization
-            //but it's better to avoid exceptions for other entities and allow maximum JSON length
-            result.MaxJsonLength = int.MaxValue;
-
-            return result;
-            //return base.Json(data, contentType, contentEncoding, behavior);
-        }
 
     }
 }

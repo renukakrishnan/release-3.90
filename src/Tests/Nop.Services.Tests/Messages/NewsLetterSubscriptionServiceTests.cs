@@ -1,4 +1,4 @@
-﻿using Nop.Core.Data;
+using Nop.Core.Data;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Messages;
 using Nop.Data;
@@ -6,27 +6,29 @@ using Nop.Services.Customers;
 using Nop.Services.Events;
 using Nop.Services.Messages;
 using NUnit.Framework;
-using Rhino.Mocks;
+using Moq;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Messages 
 {
     [TestFixture]
     public class NewsLetterSubscriptionServiceTests : ServiceTest
     {
-        private IEventPublisher _eventPublisher;
-        private IRepository<NewsLetterSubscription> _newsLetterSubscriptionRepository;
-        private IRepository<Customer> _customerRepository;
-        private ICustomerService _customerService;
-        private IDbContext _dbContext;
+        private Mock<IEventPublisher> _eventPublisherMock;
+        private Mock<IRepository<NewsLetterSubscription>> _newsLetterSubscriptionRepositoryMock;
+        private Mock<IRepository<Customer>> _customerRepositoryMock;
+        private Mock<ICustomerService> _customerServiceMock;
+        private Mock<IDbContext> _dbContextMock;
 
         [SetUp]
         public new void SetUp()
         {
-            _eventPublisher = MockRepository.GenerateStub<IEventPublisher>();
-            _newsLetterSubscriptionRepository = MockRepository.GenerateMock<IRepository<NewsLetterSubscription>>();
-            _customerRepository = MockRepository.GenerateMock<IRepository<Customer>>();
-            _customerService = MockRepository.GenerateMock<ICustomerService>();
-            _dbContext = MockRepository.GenerateStub<IDbContext>();
+            _eventPublisherMock = new Mock<IEventPublisher>();
+            _newsLetterSubscriptionRepositoryMock = new Mock<IRepository<NewsLetterSubscription>>();
+            _customerRepositoryMock = new Mock<IRepository<Customer>>();
+            _customerServiceMock = new Mock<ICustomerService>();
+            _dbContextMock = new Mock<IDbContext>();
         }
 
         /// <summary>
@@ -35,13 +37,13 @@ namespace Nop.Services.Tests.Messages
         [Test]
         public void VerifyActiveInsertTriggersSubscribeEvent()
         {
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             var subscription = new NewsLetterSubscription { Active = true, Email = "test@test.com" };
             service.InsertNewsLetterSubscription(subscription, true);
 
-            _eventPublisher.AssertWasCalled(x => x.Publish(new EmailSubscribedEvent(subscription)));
+            _eventPublisherMock.Verify(x => x.Publish(It.Is<EmailSubscribedEvent>(e => e.Subscription == subscription)), Times.AtLeastOnce);
         }
 
         /// <summary>
@@ -50,13 +52,13 @@ namespace Nop.Services.Tests.Messages
         [Test]
         public void VerifyDeleteTriggersUnsubscribeEvent()
         {
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             var subscription = new NewsLetterSubscription { Active = true, Email = "test@test.com" };
             service.DeleteNewsLetterSubscription(subscription, true);
 
-            _eventPublisher.AssertWasCalled(x => x.Publish(new EmailUnsubscribedEvent(subscription)));
+            _eventPublisherMock.Verify(x => x.Publish(It.Is<EmailUnsubscribedEvent>(e => e.Subscription == subscription)), Times.AtLeastOnce);
         }
 
         /// <summary>
@@ -68,16 +70,16 @@ namespace Nop.Services.Tests.Messages
         {
             //Prepare the original result
             var originalSubscription = new NewsLetterSubscription { Active = true, Email = "test@test.com" };
-            _newsLetterSubscriptionRepository.Stub(m => m.GetById(Arg<object>.Is.Anything)).Return(originalSubscription);
+            _newsLetterSubscriptionRepositoryMock.Setup(m => m.GetById(It.IsAny<object>())).Returns(originalSubscription);
 
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             var subscription = new NewsLetterSubscription { Active = true, Email = "test@somenewdomain.com" };
             service.UpdateNewsLetterSubscription(subscription, true);
 
-            _eventPublisher.AssertWasCalled(x => x.Publish(new EmailUnsubscribedEvent(originalSubscription)));
-            _eventPublisher.AssertWasCalled(x => x.Publish(new EmailSubscribedEvent(subscription)));
+            _eventPublisherMock.Verify(x => x.Publish(It.Is<EmailUnsubscribedEvent>(e => e.Subscription == originalSubscription)), Times.AtLeastOnce);
+            _eventPublisherMock.Verify(x => x.Publish(It.Is<EmailSubscribedEvent>(e => e.Subscription == subscription)), Times.AtLeastOnce);
         }
 
         /// <summary>
@@ -89,16 +91,16 @@ namespace Nop.Services.Tests.Messages
         {
             //Prepare the original result
             var originalSubscription = new NewsLetterSubscription { Active = false, Email = "test@test.com" };
-            _newsLetterSubscriptionRepository.Stub(m => m.GetById(Arg<object>.Is.Anything)).Return(originalSubscription);
+            _newsLetterSubscriptionRepositoryMock.Setup(m => m.GetById(It.IsAny<object>())).Returns(originalSubscription);
 
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             var subscription = new NewsLetterSubscription { Active = true, Email = "test@test.com" };
 
             service.UpdateNewsLetterSubscription(subscription, true);
 
-            _eventPublisher.AssertWasCalled(x => x.Publish(new EmailSubscribedEvent(subscription)));
+            _eventPublisherMock.Verify(x => x.Publish(It.Is<EmailSubscribedEvent>(e => e.Subscription == subscription)), Times.AtLeastOnce);
         }
 
         /// <summary>
@@ -107,12 +109,12 @@ namespace Nop.Services.Tests.Messages
         [Test]
         public void VerifyInsertEventIsFired()
         {
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             service.InsertNewsLetterSubscription(new NewsLetterSubscription { Email = "test@test.com" });
 
-            _eventPublisher.AssertWasCalled(x => x.EntityInserted(Arg<NewsLetterSubscription>.Is.Anything));
+            _eventPublisherMock.Verify(x => x.EntityInserted(It.IsAny<NewsLetterSubscription>()), Times.AtLeastOnce);
         }
 
         /// <summary>
@@ -125,13 +127,13 @@ namespace Nop.Services.Tests.Messages
             //Prepare the original result
             var originalSubscription = new NewsLetterSubscription { Active = false, Email = "test@test.com" };
 
-            _newsLetterSubscriptionRepository.Stub(m => m.GetById(Arg<object>.Is.Anything)).Return(originalSubscription);
-            var service = new NewsLetterSubscriptionService(_dbContext, _newsLetterSubscriptionRepository,
-                _customerRepository, _eventPublisher, _customerService);
+            _newsLetterSubscriptionRepositoryMock.Setup(m => m.GetById(It.IsAny<object>())).Returns(originalSubscription);
+            var service = new NewsLetterSubscriptionService(_dbContextMock.Object, _newsLetterSubscriptionRepositoryMock.Object,
+                _customerRepositoryMock.Object, _eventPublisherMock.Object, _customerServiceMock.Object);
 
             service.UpdateNewsLetterSubscription(new NewsLetterSubscription { Email = "test@test.com" });
 
-            _eventPublisher.AssertWasCalled(x => x.EntityUpdated(Arg<NewsLetterSubscription>.Is.Anything));
+            _eventPublisherMock.Verify(x => x.EntityUpdated(It.IsAny<NewsLetterSubscription>()), Times.AtLeastOnce);
         }
     }
 }

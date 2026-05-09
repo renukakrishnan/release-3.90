@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Reflection;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Tests
 {
@@ -24,7 +26,7 @@ namespace Nop.Tests
             }
             catch (Exception ex)
             {
-                Assert.AreEqual(exceptionType, ex.GetType());
+                ClassicAssert.AreEqual(exceptionType, ex.GetType());
                 return ex;
             }
             Assert.Fail("Expected exception '" + exceptionType.FullName + "' wasn't thrown.");
@@ -116,7 +118,7 @@ namespace Nop.Tests
                 {
                     throw new ArgumentException("return me");
                 });
-            Assert.AreEqual("return me", ex.Message);
+            ClassicAssert.AreEqual("return me", ex.Message);
         }
 
         //[Test, ExpectedException(typeof(MbUnit.Core.Exceptions.AssertionException))]
@@ -150,7 +152,7 @@ namespace Nop.Tests
                 {
                     throw new ArgumentException("return me");
                 });
-            Assert.AreEqual("return me", ex.Message);
+            ClassicAssert.AreEqual("return me", ex.Message);
         }
     }
 }

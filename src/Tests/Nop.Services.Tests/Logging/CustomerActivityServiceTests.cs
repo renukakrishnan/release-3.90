@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using Nop.Core;
 using Nop.Core.Caching;
@@ -8,7 +8,9 @@ using Nop.Core.Domain.Logging;
 using Nop.Services.Logging;
 using Nop.Tests;
 using NUnit.Framework;
-using Rhino.Mocks;
+using Moq;
+using NUnit.Framework.Legacy;
+
 
 namespace Nop.Services.Tests.Logging
 {
@@ -71,12 +73,17 @@ namespace Nop.Services.Tests.Logging
                 Customer = _customer2
             };
             _cacheManager = new NopNullCache();
-            _workContext = MockRepository.GenerateMock<IWorkContext>();
-            _webHelper = MockRepository.GenerateMock<IWebHelper>();
-            _activityLogRepository = MockRepository.GenerateMock<IRepository<ActivityLog>>();
-            _activityLogTypeRepository = MockRepository.GenerateMock<IRepository<ActivityLogType>>();
-            _activityLogTypeRepository.Expect(x => x.Table).Return(new List<ActivityLogType> { _activityType1, _activityType2 }.AsQueryable());
-            _activityLogRepository.Expect(x => x.Table).Return(new List<ActivityLog> { _activity1, _activity2 }.AsQueryable());
+            _workContext = new Mock<IWorkContext>().Object;
+            _webHelper = new Mock<IWebHelper>().Object;
+
+            var activityLogRepositoryMock = new Mock<IRepository<ActivityLog>>();
+            activityLogRepositoryMock.Setup(x => x.Table).Returns(new List<ActivityLog> { _activity1, _activity2 }.AsQueryable());
+            _activityLogRepository = activityLogRepositoryMock.Object;
+
+            var activityLogTypeRepositoryMock = new Mock<IRepository<ActivityLogType>>();
+            activityLogTypeRepositoryMock.Setup(x => x.Table).Returns(new List<ActivityLogType> { _activityType1, _activityType2 }.AsQueryable());
+            _activityLogTypeRepository = activityLogTypeRepositoryMock.Object;
+
             _customerActivityService = new CustomerActivityService(_cacheManager, _activityLogRepository, _activityLogTypeRepository, _workContext, null, null, null, _webHelper);
         }
 
